@@ -48,6 +48,25 @@ def sweep_queued_ingestion(*, max_age_seconds: int = SWEEP_MAX_AGE_SECONDS,
     return dispatched
 
 
+def sweep_directory_collection() -> int:
+    """对全部启用的 directory 数据源做一轮增量采集（sink=CH；allowlist 来自 DB）。"""
+    from sqlalchemy import select
+
+    from app.db.postgres import session_scope
+    from app.ingestion.directory import sweep_directory_sources
+    from app.models import ScanAllowlist
+    from app.storage.clickhouse_events import ClickHouseEventsSink
+
+    with session_scope() as db:
+        allowlist = [
+            r.path
+            for r in db.execute(
+                select(ScanAllowlist).where(ScanAllowlist.enabled == 1)
+            ).scalars().all()
+        ]
+    return sweep_directory_sources(sink=ClickHouseEventsSink(), allowlist=allowlist)
+
+
 def run_forever(interval_seconds: float = HEARTBEAT_INTERVAL_SECONDS) -> None:
     logger.info("scheduler started")
     while True:
@@ -55,6 +74,10 @@ def run_forever(interval_seconds: float = HEARTBEAT_INTERVAL_SECONDS) -> None:
             sweep_queued_ingestion()
         except Exception:
             logger.exception("scheduler sweep failed")
+        try:
+            sweep_directory_collection()
+        except Exception:
+            logger.exception("directory collection sweep failed")
         time.sleep(interval_seconds)
 
 

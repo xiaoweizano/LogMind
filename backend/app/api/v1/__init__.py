@@ -10,6 +10,7 @@ from app.api.v1 import (
     health,
     logs,
     projects,
+    sources,
     tasks,
     uploads,
     users,
@@ -24,5 +25,6 @@ api_v1_router.include_router(tasks.router)
 api_v1_router.include_router(logs.router)
 api_v1_router.include_router(anomalies.router)
 api_v1_router.include_router(ai.router)
+api_v1_router.include_router(sources.router)
 api_v1_router.include_router(audit.router)
 api_v1_router.include_router(health.router)

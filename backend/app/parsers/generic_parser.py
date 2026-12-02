@@ -19,6 +19,11 @@ _SIMPLE_RE = re.compile(
     r"^(?P<time>\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d{1,6})?)\s+"
     r"[\[(](?P<level>DEBUG|INFO|WARN|WARNING|ERROR|CRITICAL|FATAL|TRACE)[\])]\s+(?P<msg>.*)$"
 )
+# 裸级别词: "2026-12-02 10:00:00 INFO msg"
+_TIME_LEVEL_RE = re.compile(
+    r"^(?P<time>\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d{1,6})?)\s+"
+    r"(?P<level>DEBUG|INFO|WARN|WARNING|ERROR|CRITICAL|FATAL|TRACE)\s+(?P<msg>.*)$"
+)
 # Go: "2026/12/02 10:00:00 msg"
 _GO_RE = re.compile(
     r"^(?P<time>\d{4}/\d{2}/\d{2}\s+\d{2}:\d{2}:\d{2})\s+(?P<msg>.*)$"
@@ -36,7 +41,7 @@ class GenericTextParser:
 
     def parse(self, text: str) -> ParsedEvent | None:
         s = text.rstrip("\n")
-        for regex in (_DOTNET_RE, _LOG4J_RE, _SIMPLE_RE, _GO_RE):
+        for regex in (_DOTNET_RE, _LOG4J_RE, _SIMPLE_RE, _TIME_LEVEL_RE, _GO_RE):
             m = regex.match(s)
             if not m:
                 continue

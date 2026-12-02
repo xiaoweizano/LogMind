@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass, field
+from typing import Any
 
 REDACTION_POLICY_VERSION = "1"
 
@@ -49,14 +50,20 @@ class RedactionEngine:
     def redact(self, text: str) -> RedactionResult:
         result = text
         mapping: dict[str, str] = {}
-        for category, pattern in _PATTERNS:
-            def _replace(match: re.Match[str]) -> str:
+
+        def make_replacer(category: str) -> Any:
+            def _replace(match: re.Match[str], *, _category: str = category) -> str:
                 original = match.group(0)
-                placeholder = self._placeholder(category, original)
-                mapping[placeholder] = f"{category}:{hashlib.sha256(original.encode()).hexdigest()[:8]}"
+                placeholder = self._placeholder(_category, original)
+                mapping[placeholder] = (
+                    f"{_category}:{hashlib.sha256(original.encode()).hexdigest()[:8]}"
+                )
                 return placeholder
 
-            result = pattern.sub(_replace, result)
+            return _replace
+
+        for category, pattern in _PATTERNS:
+            result = pattern.sub(make_replacer(category), result)
         return RedactionResult(text=result, mapping=mapping)
 
     @property

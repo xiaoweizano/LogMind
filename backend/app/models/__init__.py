@@ -3,6 +3,7 @@
 from app.models.ai import AiAnalysis, AiProviderConfig
 from app.models.audit import AuditLog
 from app.models.base import Base
+from app.models.collection import CollectionOffset, ScanAllowlist
 from app.models.detection import (
     AnomalyGroup,
     DetectionRule,
@@ -21,6 +22,7 @@ __all__ = [
     "AuditLog",
     "AuthSession",
     "Base",
+    "CollectionOffset",
     "DataSource",
     "DetectionRule",
     "FileGeneration",
@@ -30,6 +32,7 @@ __all__ = [
     "LogFile",
     "Project",
     "ProjectMember",
+    "ScanAllowlist",
     "TaskBatch",
     "TaskCheckpoint",
     "UploadSession",

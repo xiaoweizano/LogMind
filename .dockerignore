@@ -1,0 +1,15 @@
+# 构建上下文裁剪：避免把虚拟环境/依赖/本地数据送进镜像
+.git/
+backend/.venv/
+backend/.data*/
+backend/.pytest_cache/
+backend/.mypy_cache/
+backend/.ruff_cache/
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+.data*/
+.env
+.env.local
+**/__pycache__/
+**/.DS_Store/

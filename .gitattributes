@@ -1,0 +1,9 @@
+# 统一换行策略：仓库内 LF；Windows shell 脚本强制 LF
+* text=auto
+*.sh text eol=lf
+*.py text eol=lf
+*.ts text eol=lf
+*.vue text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.toml text eol=lf

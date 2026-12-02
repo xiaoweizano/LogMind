@@ -1,0 +1,87 @@
+"""应用配置：唯一入口 get_settings()，启动时校验必填项。
+
+约定：环境变量统一前缀 LOGMIND_；生产环境必须显式设置随机
+LOGMIND_SECRET_KEY（用于会话与密钥加密派生，ADR-0004）。
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_DEV_FALLBACK_SECRET = "dev-only-insecure-secret"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="LOGMIND_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_env: Literal["dev", "test", "prod"] = "dev"
+    log_level: str = "INFO"
+    secret_key: str = ""
+    request_timeout_seconds: float = 30.0
+    health_timeout_seconds: float = 2.0
+
+    # PostgreSQL（控制面：用户/项目/任务/元数据）
+    postgres_host: str = "localhost"
+    postgres_port: int = 5432
+    postgres_user: str = "logmind"
+    postgres_password: str = ""
+    postgres_db: str = "logmind"
+    postgres_pool_size: int = 10
+
+    # Redis（Celery broker/backend + 短期缓存；非任务事实来源）
+    redis_url: str = "redis://localhost:6379/0"
+
+    # ClickHouse（标准化事件主存储）
+    clickhouse_host: str = "localhost"
+    clickhouse_port: int = 8123
+    clickhouse_user: str = "default"
+    clickhouse_password: str = ""
+    clickhouse_database: str = "logmind"
+
+    # OpenSearch（可重建全文索引；逗号分隔多节点）
+    opensearch_hosts: str = "http://localhost:9200"
+    opensearch_user: str = ""
+    opensearch_password: str = ""
+    opensearch_verify_certs: bool = False
+
+    # 数据目录（原始日志/暂存/报告；生产为持久化卷）
+    data_dir: Path = Path("./.data")
+    read_chunk_bytes: int = 8 * 1024 * 1024
+    max_line_bytes: int = 1024 * 1024
+
+    @property
+    def database_url(self) -> str:
+        return (
+            "postgresql+psycopg://"
+            f"{self.postgres_user}:{self.postgres_password}"
+            f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
+        )
+
+    @property
+    def opensearch_host_list(self) -> list[str]:
+        return [h.strip() for h in self.opensearch_hosts.split(",") if h.strip()]
+
+    @model_validator(mode="after")
+    def _validate_secret(self) -> Settings:
+        if self.app_env == "prod" and (
+            not self.secret_key or self.secret_key.startswith("change-me")
+        ):
+            raise ValueError("LOGMIND_SECRET_KEY 必须在生产环境显式设置为随机值")
+        if self.app_env in ("dev", "test") and not self.secret_key:
+            self.secret_key = _DEV_FALLBACK_SECRET
+        return self
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return Settings()

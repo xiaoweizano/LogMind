@@ -53,3 +53,50 @@ LogMind-V1-Development-Spec/
 
 规格是目标，不代表性能已经实现。吞吐量、10GB
 文件处理和查询延迟必须通过固定环境压测验证，不得仅凭代码推断达标。
+
+## 本地开发环境
+
+### 后端（backend/）
+
+前置：uv（≥0.10）、Python 3.12。
+
+``` bash
+cd backend
+uv sync --default-index https://pypi.org/simple   # 安装依赖到 backend/.venv
+uv run pytest                                     # 单元测试
+uv run uvicorn app.main:app --port 8000           # 启动 API（文档 /docs）
+uv run alembic upgrade head                       # 数据库迁移（需 PostgreSQL）
+uv run python -m app.cli check                    # 各依赖服务可达性检查
+```
+
+### 前端（frontend/）
+
+前置：Node 22。
+
+``` bash
+cd frontend
+npm install
+npm run dev          # http://localhost:5173，/api 代理到 localhost:8000
+npm run test         # Vitest 单元测试
+npm run build        # vue-tsc 类型检查 + 产物构建
+```
+
+### 基础设施（Docker Compose）
+
+``` bash
+cp .env.example .env
+docker compose --env-file .env -f deploy/docker-compose.yml up -d
+```
+
+> 决策 D1-C（2026-12-02）：当前开发机暂无 Docker，容器编排与镜像文件已交付但
+> **尚未实机验证**；首次验证待容器环境可用，可触发 CI 的 `integration` job
+> 或按上述命令执行。
+
+### 依赖锁定与缓存约定
+
+- 版本锁定：`backend/uv.lock`、`frontend/package-lock.json`；版本选型依据见
+  `docs/adr/ADR-0001`。
+- Python 包索引：本项目显式使用官方 PyPI（`--default-index`）；如需内网
+  镜像，请用命令行参数覆盖而不是修改 `pyproject.toml`。
+- 依赖缓存：uv/npm 缓存统一放 `F:\dev-cache\`（`UV_CACHE_DIR` 环境变量、
+  npm cache 配置），不占用系统盘。

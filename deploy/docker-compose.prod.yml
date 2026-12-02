@@ -1,0 +1,170 @@
+# LogMind 生产环境编排（基线版；P11 部署验收时完善 TLS、备份与资源复核）
+# 与开发编排的差异：不暴露基础设施端口；启用重启策略与内存上限；含前端与 Nginx。
+name: logmind
+
+x-backend-env: &backend-env
+  LOGMIND_APP_ENV: prod
+  LOGMIND_POSTGRES_HOST: postgres
+  LOGMIND_POSTGRES_USER: logmind
+  LOGMIND_POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+  LOGMIND_POSTGRES_DB: logmind
+  LOGMIND_REDIS_URL: redis://redis:6379/0
+  LOGMIND_CLICKHOUSE_HOST: clickhouse
+  LOGMIND_CLICKHOUSE_DB: logmind
+  LOGMIND_OPENSEARCH_HOSTS: https://opensearch:9200
+  LOGMIND_DATA_DIR: /var/lib/logmind
+  LOGMIND_SECRET_KEY: ${LOGMIND_SECRET_KEY:?LOGMIND_SECRET_KEY required}
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: logmind
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+      POSTGRES_DB: logmind
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U logmind -d logmind"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: redis-server --maxmemory 512mb --maxmemory-policy noeviction
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.8
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: logmind
+      CLICKHOUSE_USER: logmind
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?CLICKHOUSE_PASSWORD required}
+    mem_limit: 8g
+    ulimits:
+      nofile: 262144
+    volumes:
+      - chdata:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8123/ping >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+
+  opensearch:
+    image: opensearchproject/opensearch:3.10.1
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      bootstrap.memory_lock: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms4g -Xmx4g"
+      # 生产必须配置 TLS 与认证：证书挂载与安全配置在 P11 部署验收时完成
+      OPENSEARCH_INITIAL_ADMIN_PASSWORD: ${OPENSEARCH_PASSWORD:?OPENSEARCH_PASSWORD required}
+    mem_limit: 8g
+    ulimits:
+      memlock: -1
+    volumes:
+      - osdata:/var/lib/opensearch
+    healthcheck:
+      test:
+        ["CMD-SHELL", "curl -sfk https://localhost:9200/_cluster/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/docker/Dockerfile.backend
+    image: logmind/backend:${LOGMIND_VERSION:-latest}
+    restart: unless-stopped
+    environment: *backend-env
+    volumes:
+      - rawdata:/var/lib/logmind
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      opensearch:
+        condition: service_healthy
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8000/api/v1/health/live >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  worker:
+    image: logmind/backend:${LOGMIND_VERSION:-latest}
+    build:
+      context: ..
+      dockerfile: deploy/docker/Dockerfile.backend
+    restart: unless-stopped
+    environment: *backend-env
+    volumes:
+      - rawdata:/var/lib/logmind
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: celery -A app.tasks.celery_app worker --loglevel=INFO --concurrency=4
+    mem_limit: 4g
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "celery -A app.tasks.celery_app inspect ping --destination celery@$$HOSTNAME",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  scheduler:
+    image: logmind/backend:${LOGMIND_VERSION:-latest}
+    build:
+      context: ..
+      dockerfile: deploy/docker/Dockerfile.backend
+    restart: unless-stopped
+    environment: *backend-env
+    volumes:
+      - rawdata:/var/lib/logmind
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: python -m app.scheduler.main
+    mem_limit: 512m
+
+  frontend:
+    image: logmind/frontend:${LOGMIND_VERSION:-latest}
+    build:
+      context: ..
+      dockerfile: deploy/docker/Dockerfile.frontend
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "80:80" # 生产建议由外部反向代理终结 TLS 后转发到此端口
+
+volumes:
+  pgdata:
+  redisdata:
+  chdata:
+  osdata:
+  rawdata:

@@ -1,0 +1,46 @@
+# LogMind 后端镜像：python:3.12-slim + uv + WeasyPrint 系统依赖（ADR-0001）
+# 构建示例（企业网络需代理/内网镜像时）：
+#   docker build -f deploy/docker/Dockerfile.backend \
+#     --build-arg HTTPS_PROXY=http://<proxy>:<port> -t logmind/backend ..
+FROM python:3.12-slim-bookworm
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+# WeasyPrint 70 运行需要 pango/cairo；curl 供健康检查使用
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        curl \
+        libpango-1.0-0 \
+        libpangocairo-1.0-0 \
+        libcairo2 \
+        libgdk-pixbuf-2.0-0 \
+        fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=ghcr.io/astral-sh/uv:0.10.8 /uv /usr/local/bin/uv
+
+# 构建期可选代理与索引（默认官方 PyPI；ARG 不持久化到运行时）
+ARG HTTPS_PROXY=""
+ARG UV_DEFAULT_INDEX="https://pypi.org/simple"
+
+WORKDIR /opt/logmind/backend
+
+# 先装依赖再拷代码，最大化构建缓存
+COPY backend/pyproject.toml backend/uv.lock backend/.python-version ./
+RUN HTTPS_PROXY=${HTTPS_PROXY} \
+    HTTP_PROXY=${HTTPS_PROXY} \
+    UV_CACHE_DIR=/tmp/uv-cache \
+    uv sync --frozen --no-dev --default-index "${UV_DEFAULT_INDEX}"
+
+COPY backend/alembic.ini ./
+COPY backend/app ./app
+
+ENV PATH="/opt/logmind/backend/.venv/bin:$PATH" \
+    LOGMIND_DATA_DIR=/var/lib/logmind
+
+EXPOSE 8000
+HEALTHCHECK --interval=15s --timeout=5s --retries=10 \
+    CMD curl -sf http://localhost:8000/api/v1/health/live >/dev/null || exit 1
+
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

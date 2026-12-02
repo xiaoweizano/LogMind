@@ -1,0 +1,60 @@
+import type { ErrorEnvelope } from "@/types/api";
+
+const DEFAULT_TIMEOUT_MS = 30_000;
+
+/** 统一 API 错误：code 对应后端 ErrorCode 枚举。 */
+export class ApiError extends Error {
+  readonly code: string;
+  readonly requestId?: string;
+  readonly status?: number;
+
+  constructor(code: string, message: string, requestId?: string, status?: number) {
+    super(message);
+    this.name = "ApiError";
+    this.code = code;
+    this.requestId = requestId;
+    this.status = status;
+  }
+}
+
+async function parseErrorResponse(resp: Response): Promise<ApiError> {
+  // 后端统一错误信封：{"error": {code, message, request_id}}
+  try {
+    const body = (await resp.json()) as Partial<ErrorEnvelope>;
+    if (body.error?.code) {
+      return new ApiError(body.error.code, body.error.message, body.error.request_id, resp.status);
+    }
+  } catch {
+    // 信封解析失败时回退到通用错误
+  }
+  return new ApiError("HTTP_ERROR", `请求失败（HTTP ${resp.status}）`, undefined, resp.status);
+}
+
+/** 统一 fetch 封装：JSON 解析、超时与错误信封转换。 */
+export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+  let resp: Response;
+  try {
+    resp = await fetch(path, {
+      ...init,
+      signal: controller.signal,
+      headers: {
+        Accept: "application/json",
+        ...init?.headers,
+      },
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new ApiError("TIMEOUT", "请求超时", undefined, undefined);
+    }
+    throw new ApiError("NETWORK_ERROR", "网络错误，无法连接服务", undefined, undefined);
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (!resp.ok) {
+    throw await parseErrorResponse(resp);
+  }
+  return (await resp.json()) as T;
+}

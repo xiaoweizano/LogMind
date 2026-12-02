@@ -7,26 +7,26 @@
 
 ## Phase 0 --- 仓库勘察与工程决策
 
--   [ ] 检查仓库、Git 状态、运行环境。
--   [ ] 阅读所有规格。
--   [ ] 确定依赖版本并锁定。
--   [ ] 建立 ADR（架构决策记录）。
--   [ ] 建立任务状态文件。
--   [ ] 输出风险清单和分阶段计划。
+-   [x] 检查仓库、Git 状态、运行环境。
+-   [x] 阅读所有规格。
+-   [x] 确定依赖版本并锁定。（docs/adr/ADR-0001，2026-12-02 实查）
+-   [x] 建立 ADR（架构决策记录）。（ADR-0001~0004，均 Accepted）
+-   [x] 建立任务状态文件。
+-   [x] 输出风险清单和分阶段计划。（tasks/PHASE0_ASSESSMENT.md）
 
 验收：架构决策与冻结方案一致；依赖兼容性有依据。
 
 ## Phase 1 --- 工程骨架与本地开发环境
 
--   [ ] Backend FastAPI 项目骨架。
--   [ ] Frontend Vue 3 + TS + Vite。
--   [ ] 代码质量工具和测试框架。
--   [ ] Pydantic Settings。
--   [ ] Docker Compose 开发环境。
--   [ ] PostgreSQL / Redis / ClickHouse / OpenSearch 健康检查。
--   [ ] Alembic 初始迁移。
--   [ ] 统一 API 错误格式和 request_id。
--   [ ] CI：lint、type check、unit test、frontend build。
+-   [x] Backend FastAPI 项目骨架。
+-   [x] Frontend Vue 3 + TS + Vite。
+-   [x] 代码质量工具和测试框架。
+-   [x] Pydantic Settings。
+-   [ ] Docker Compose 开发环境。（编排与镜像文件已交付；实机验证延后，决策 D1-C）
+-   [x] PostgreSQL / Redis / ClickHouse / OpenSearch 健康检查。（readiness 端点含降级路径测试；容器内实机验证延后）
+-   [x] Alembic 初始迁移。
+-   [x] 统一 API 错误格式和 request_id。
+-   [ ] CI：lint、type check、unit test、frontend build。（workflow 已交付；实际执行待仓库托管平台确定）
 
 验收：全新 clone 后按文档启动；所有服务健康；CI 通过。
 

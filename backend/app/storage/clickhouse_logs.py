@@ -42,6 +42,11 @@ class LogStore(Protocol):
         self, project_id: str, event: dict[str, Any], before: int, after: int
     ) -> list[dict[str, Any]]: ...
 
+    def report_snapshot(
+        self, project_id: str, time_start: Any, time_end: Any
+    ) -> dict[str, Any]:
+        """聚合快照：totals / trend（小时桶）。"""
+
 
 class ClickHouseLogStore:
     """游标 keyset 分页（(event_time, event_id) DESC）；查询超时由连接设置。"""
@@ -93,6 +98,39 @@ class ClickHouseLogStore:
         if not result.result_rows:
             return None
         return dict(zip(SEARCH_COLUMNS, result.result_rows[0], strict=True))
+
+    def report_snapshot(
+        self, project_id: str, time_start: Any, time_end: Any
+    ) -> dict[str, Any]:
+        client = self._ensure_client()
+        base_where = (
+            "project_id = {p:String} AND event_time >= {s:DateTime64(3)} "
+            "AND event_time <= {e:DateTime64(3)}"
+        )
+        bind = {
+            "p": project_id,
+            "s": time_start.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+            "e": time_end.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+        }
+        levels_result = client.query(
+            f"SELECT level, count() FROM events FINAL WHERE {base_where} GROUP BY level",
+            parameters=bind,
+        )
+        totals = {str(row[0]).upper(): int(row[1]) for row in levels_result.result_rows}
+        total = sum(totals.values())
+        trend_result = client.query(
+            f"SELECT toStartOfHour(event_time) AS bucket, count() FROM events FINAL "
+            f"WHERE {base_where} GROUP BY bucket ORDER BY bucket",
+            parameters=bind,
+        )
+        trend = [
+            {"bucket": row[0].isoformat() if hasattr(row[0], "isoformat") else str(row[0]),
+             "count": int(row[1])}
+            for row in trend_result.result_rows
+        ]
+        totals_out = {"total": total, "error": totals.get("ERROR", 0) + totals.get("CRITICAL", 0)
+                      + totals.get("FATAL", 0), "warning": totals.get("WARNING", 0)}
+        return {"totals": totals_out, "trend": trend}
 
     def context(
         self, project_id: str, event: dict[str, Any], before: int, after: int

@@ -7,6 +7,7 @@ import HomeView from "@/views/HomeView.vue";
 import LoginView from "@/views/LoginView.vue";
 import LogsExplorerView from "@/views/LogsExplorerView.vue";
 import ProjectMembersView from "@/views/ProjectMembersView.vue";
+import ReportsView from "@/views/ReportsView.vue";
 import TaskDetailView from "@/views/TaskDetailView.vue";
 import { useAuthStore } from "@/stores/auth";
 
@@ -31,6 +32,7 @@ const router = createRouter({
     { path: "/search", name: "search", component: LogsExplorerView },
     { path: "/anomalies", name: "anomalies", component: AnomaliesView },
     { path: "/ai", name: "ai", component: AiView },
+    { path: "/reports", name: "reports", component: ReportsView },
     { path: "/:pathMatch(.*)*", redirect: "/" },
   ],
 });

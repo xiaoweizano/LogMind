@@ -1,52 +1,71 @@
+import { createTestingPinia } from "@pinia/testing";
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { HealthResponse } from "@/types/api";
+import type { DashboardData } from "@/api/reports";
 
-const getHealthMock = vi.fn();
-vi.mock("@/api/health", () => ({
-  getHealth: (...args: unknown[]) => getHealthMock(...args),
+const reportsApiMock = vi.hoisted(() => ({
+  getDashboard: vi.fn(),
+}));
+
+vi.mock("@/api/reports", () => ({
+  getDashboard: (...args: unknown[]) => reportsApiMock.getDashboard(...args),
 }));
 
 import HomeView from "@/views/HomeView.vue";
 
-const degradedHealth: HealthResponse = {
-  status: "degraded",
-  app_env: "dev",
-  version: "0.1.0",
-  components: {
-    postgres: { status: "ok", error: null, latency_ms: 3 },
-    redis: { status: "unavailable", error: "Connection refused", latency_ms: 1 },
-    clickhouse: { status: "unavailable", error: "Connection refused", latency_ms: 1 },
-    opensearch: { status: "unavailable", error: "Connection refused", latency_ms: 1 },
-  },
+const dashboardFixture: DashboardData = {
+  window: { start: "2026-06-01T00:00:00Z", end: "2026-06-02T00:00:00Z" },
+  totals: { total: 120, error: 18, warning: 9 },
+  trend: [
+    { bucket: "2026-06-01T10:00:00Z", count: 80 },
+    { bucket: "2026-06-01T11:00:00Z", count: 40 },
+  ],
+  open_anomalies: 3,
+  open_incidents: 1,
+  queued_tasks: 0,
+  recent_tasks: [],
 };
 
-describe("HomeView", () => {
+function mountView() {
+  return mount(HomeView, {
+    global: {
+      plugins: [
+        createTestingPinia({
+          createSpy: vi.fn,
+          initialState: {
+            auth: { currentProjectId: "p-1", loaded: true, user: null, isSystemAdmin: false },
+          },
+        }),
+      ],
+    },
+  });
+}
+
+describe("HomeView（工作台）", () => {
   beforeEach(() => {
-    getHealthMock.mockReset();
+    reportsApiMock.getDashboard.mockReset();
   });
 
   it("加载态渲染骨架屏", () => {
-    getHealthMock.mockReturnValue(new Promise(() => {}));
-    const wrapper = mount(HomeView);
-    expect(wrapper.find(".home-loading").exists()).toBe(true);
+    reportsApiMock.getDashboard.mockReturnValue(new Promise(() => {}));
+    const wrapper = mountView();
+    expect(wrapper.find(".el-skeleton").exists()).toBe(true);
   });
 
-  it("degraded 状态展示告警与组件标签", async () => {
-    getHealthMock.mockResolvedValue(degradedHealth);
-    const wrapper = mount(HomeView);
+  it("数据加载后展示统计卡片与趋势", async () => {
+    reportsApiMock.getDashboard.mockResolvedValue(dashboardFixture);
+    const wrapper = mountView();
     await flushPromises();
-    expect(wrapper.text()).toContain("部分依赖服务不可用");
-    expect(wrapper.text()).toContain("PostgreSQL（元数据）");
-    expect(wrapper.text()).toContain("不可用");
-    expect(getHealthMock).toHaveBeenCalledTimes(1);
+    expect(wrapper.text()).toContain("120");
+    expect(wrapper.text()).toContain("18");
+    expect(wrapper.text()).toContain("待处理异常组");
+    expect(wrapper.findAll(".trend-bar").length).toBe(2);
   });
 
-  it("请求失败展示错误与重试入口", async () => {
-    getHealthMock.mockRejectedValue(new Error("网络错误，无法连接服务"));
-    const wrapper = mount(HomeView);
+  it("请求失败展示错误信息", async () => {
+    reportsApiMock.getDashboard.mockRejectedValue(new Error("网络错误，无法连接服务"));
+    const wrapper = mountView();
     await flushPromises();
     expect(wrapper.text()).toContain("网络错误，无法连接服务");
-    expect(wrapper.find("button").exists()).toBe(true);
   });
 });

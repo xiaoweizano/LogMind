@@ -86,7 +86,12 @@ def upsert_provider(
     db: DbSession,
     request: Request,
 ) -> dict[str, Any]:
-    if payload.provider_type not in (ProviderTypeEnum.ANTHROPIC, ProviderTypeEnum.OPENAI_COMPATIBLE, ProviderTypeEnum.OLLAMA):
+    allowed_types = (
+        ProviderTypeEnum.ANTHROPIC,
+        ProviderTypeEnum.OPENAI_COMPATIBLE,
+        ProviderTypeEnum.OLLAMA,
+    )
+    if payload.provider_type not in allowed_types:
         raise AppError(ErrorCode.VALIDATION_ERROR, "不支持的 Provider 类型")
     provider = db.get(AiProviderConfig, provider_id)
     if provider is None:
@@ -350,9 +355,11 @@ def chat_with_analysis(
 ) -> dict[str, Any]:
     """对话式追问：本地无 Provider 时不可用；云端需策略开启（复用门禁）。"""
     analysis = _analysis_or_404(db, user, analysis_id)
-    provider = db.query(AiProviderConfig).filter(
-        AiProviderConfig.name == analysis.provider
-    ).first()
+    from sqlalchemy import select
+
+    provider = db.execute(
+        select(AiProviderConfig).where(AiProviderConfig.name == analysis.provider)
+    ).scalars().first()
     if provider is None:
         raise AppError(ErrorCode.RESOURCE_NOT_FOUND, "原 Provider 已删除")
     project = db.get(Project, analysis.project_id)

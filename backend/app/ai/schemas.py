@@ -52,7 +52,8 @@ def parse_model_output(text: str) -> AnalysisResultSchema:
     try:
         return AnalysisResultSchema.model_validate(payload)
     except ValidationError as exc:
-        raise AppError(ErrorCode.VALIDATION_ERROR, f"AI 输出不符合 schema: {exc.errors()[:3]}") from exc
+        detail = exc.errors()[:3]
+        raise AppError(ErrorCode.VALIDATION_ERROR, f"AI 输出不符合 schema: {detail}") from exc
 
 
 def validate_evidence_refs(

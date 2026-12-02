@@ -13,6 +13,7 @@ from app.models.detection import (
 from app.models.files import DataSource, FileGeneration, IngestionTask, LogFile, UploadSession
 from app.models.ingestion import TaskBatch, TaskCheckpoint
 from app.models.project import Project, ProjectMember, Workspace
+from app.models.report import Report
 from app.models.user import AuthSession, User
 
 __all__ = [
@@ -32,6 +33,7 @@ __all__ = [
     "LogFile",
     "Project",
     "ProjectMember",
+    "Report",
     "ScanAllowlist",
     "TaskBatch",
     "TaskCheckpoint",

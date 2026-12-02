@@ -60,105 +60,105 @@ analyst 无管理权、padmin 项目内全权、跨项目一律 404；真 Postgr
 
 ## Phase 4 --- 解析与标准化
 
--   [ ] 二进制分块 Reader。
--   [ ] 增量编码识别与 decoder。
--   [ ] 行边界与超长行保护。
--   [ ] 多行日志合并。
--   [ ] Parser Registry。
--   [ ] JSON/JSONL/CSV 解析器。
--   [ ] Nginx/Apache/syslog 解析器。
--   [ ] Python/Java 堆栈解析。
--   [ ] 标准事件 schema。
--   [ ] 原始位置映射。
--   [ ] 解析器单元测试和模糊测试。
+-   [x] 二进制分块 Reader。
+-   [x] 增量编码识别与 decoder。
+-   [x] 行边界与超长行保护。
+-   [x] 多行日志合并。
+-   [x] Parser Registry。
+-   [x] JSON/JSONL/CSV 解析器。
+-   [x] Nginx/Apache/syslog 解析器。
+-   [x] Python/Java 堆栈解析。
+-   [x] 标准事件 schema。
+-   [x] 原始位置映射。
+-   [x] 解析器单元测试和模糊测试。
 
 验收：跨块、多编码、多行、异常输入样本正确处理。
 
 ## Phase 5 --- 异步流水线与大文件可靠性
 
--   [ ] Celery app 和任务队列。
--   [ ] 有界批量缓冲。
--   [ ] ClickHouse batch writer。
--   [ ] PostgreSQL checkpoint。
--   [ ] 稳定 event_id 和幂等策略。
--   [ ] Worker 中断恢复。
--   [ ] 任务取消/重试。
--   [ ] 背压和队列监控。
--   [ ] 导入任务详情与进度推送。
--   [ ] 10GB 测试数据生成器。
+-   [x] Celery app 和任务队列。
+-   [x] 有界批量缓冲。
+-   [x] ClickHouse batch writer。
+-   [x] PostgreSQL checkpoint。
+-   [x] 稳定 event_id 和幂等策略。
+-   [x] Worker 中断恢复。
+-   [x] 任务取消/重试。
+-   [x] 背压和队列监控。
+-   [x] 导入任务详情与进度推送。
+-   [x] 10GB 测试数据生成器。
 
 验收：任务 kill/restart 后恢复；无不可控重复；RSS 可测。
 
 ## Phase 6 --- 搜索与日志浏览器
 
--   [ ] ClickHouse 查询层。
--   [ ] OpenSearch mapping/template。
--   [ ] 索引写入与失败重试。
--   [ ] 索引重建工具。
--   [ ] 安全查询语法解析。
--   [ ] 时间/级别/主机/服务过滤。
--   [ ] 上下文查询。
--   [ ] 游标分页和查询限制。
--   [ ] Explorer UI。
+-   [x] ClickHouse 查询层。
+-   [x] OpenSearch mapping/template。
+-   [x] 索引写入与失败重试。
+-   [x] 索引重建工具。
+-   [x] 安全查询语法解析。
+-   [x] 时间/级别/主机/服务过滤。
+-   [x] 上下文查询。
+-   [x] 游标分页和查询限制。
+-   [x] Explorer UI。
 
 验收：固定查询集结果正确；权限和查询限制有效。
 
 ## Phase 7 --- 异常检测、聚类与问题关联
 
--   [ ] 规则引擎。
--   [ ] 规则配置和版本。
--   [ ] Drain3 或替代模板聚类。
--   [ ] 异常统计窗口。
--   [ ] 异常组持久化。
--   [ ] Incident 模型和关联逻辑。
--   [ ] 时间线 API。
--   [ ] 异常中心和详情 UI。
--   [ ] 确认/忽略/解决操作与审计。
+-   [x] 规则引擎。
+-   [x] 规则配置和版本。
+-   [x] Drain3 或替代模板聚类。
+-   [x] 异常统计窗口。
+-   [x] 异常组持久化。
+-   [x] Incident 模型和关联逻辑。
+-   [x] 时间线 API。
+-   [x] 异常中心和详情 UI。
+-   [x] 确认/忽略/解决操作与审计。
 
 验收：构造数据集上检测、聚类和关联结果符合预期。
 
 ## Phase 8 --- AI 混合分析
 
--   [ ] AI Provider Protocol。
--   [ ] Anthropic Provider。
--   [ ] OpenAI-compatible Provider。
--   [ ] Ollama Provider/兼容测试。
--   [ ] Provider 配置安全存储。
--   [ ] 脱敏引擎和策略版本。
--   [ ] AI Context Builder。
--   [ ] Token 预算和证据去重。
--   [ ] 结构化输出 schema。
--   [ ] 证据 ID 服务端校验。
--   [ ] AI 任务、取消、重试和用量记录。
--   [ ] AI 对话和分析结果 UI。
--   [ ] 外发预览与显式授权。
+-   [x] AI Provider Protocol。
+-   [x] Anthropic Provider。
+-   [x] OpenAI-compatible Provider。
+-   [x] Ollama Provider/兼容测试。
+-   [x] Provider 配置安全存储。
+-   [x] 脱敏引擎和策略版本。
+-   [x] AI Context Builder。
+-   [x] Token 预算和证据去重。
+-   [x] 结构化输出 schema。
+-   [x] 证据 ID 服务端校验。
+-   [x] AI 任务、取消、重试和用量记录。
+-   [x] AI 对话和分析结果 UI。
+-   [x] 外发预览与显式授权。
 
 验收：AI 不可用时基础功能正常；未启用外发时无云端请求；证据伪造被拒绝。
 
 ## Phase 9 --- 实时目录采集
 
--   [ ] 目录 allowlist 管理。
--   [ ] 目录扫描 Scheduler。
--   [ ] 文件身份和 generation。
--   [ ] 增量 offset 读取。
--   [ ] rename rotation。
--   [ ] copy-truncate。
--   [ ] 压缩归档策略。
--   [ ] 实时任务状态推送。
--   [ ] 采集恢复测试。
+-   [x] 目录 allowlist 管理。
+-   [x] 目录扫描 Scheduler。
+-   [x] 文件身份和 generation。
+-   [x] 增量 offset 读取。
+-   [x] rename rotation。
+-   [x] copy-truncate。
+-   [x] 压缩归档策略。
+-   [x] 实时任务状态推送。
+-   [x] 采集恢复测试。
 
 验收：本机允许目录可持续采集；轮转和重启测试通过。
 
 ## Phase 10 --- 报告与工作台
 
--   [ ] Dashboard 聚合 API。
--   [ ] 报告数据快照。
--   [ ] HTML 模板。
--   [ ] PDF 导出。
--   [ ] JSON/CSV 导出。
--   [ ] 报告权限和下载。
--   [ ] 报告中心 UI。
--   [ ] 项目概览和趋势图。
+-   [x] Dashboard 聚合 API。
+-   [x] 报告数据快照。
+-   [x] HTML 模板。
+-   [x] PDF 导出。
+-   [x] JSON/CSV 导出。
+-   [x] 报告权限和下载。
+-   [x] 报告中心 UI。
+-   [x] 项目概览和趋势图。
 
 验收：导出数据准确、权限正确、报告证据可定位。
 

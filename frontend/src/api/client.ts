@@ -36,6 +36,11 @@ function getCookie(name: string): string | null {
   return match ? decodeURIComponent(match[1]) : null;
 }
 
+/** 供 XHR 上传通道复用（fetch 无上传进度回调）。 */
+export function getCsrfToken(): string | null {
+  return getCookie(CSRF_COOKIE);
+}
+
 const CSRF_COOKIE = "logmind_csrf";
 const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 

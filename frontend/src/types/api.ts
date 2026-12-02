@@ -78,3 +78,41 @@ export interface MemberOut {
   role: ProjectRole;
   added_at: string;
 }
+
+export interface FileOut {
+  id: string;
+  project_id: string;
+  source_id: string;
+  original_name: string;
+  size_bytes: number;
+  sha256: string;
+  status: "importing" | "ready" | "failed" | "archived";
+  created_at: string;
+}
+
+export interface TaskOut {
+  id: string;
+  project_id: string;
+  source_id: string;
+  log_file_id: string;
+  status:
+    | "queued"
+    | "running"
+    | "paused"
+    | "cancel_requested"
+    | "cancelled"
+    | "succeeded"
+    | "partial"
+    | "failed";
+  bytes_total: number;
+  bytes_processed: number;
+  events_parsed: number;
+  events_written: number;
+  parse_errors: number;
+  current_stage: string | null;
+  error_code: string | null;
+  error_message: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  created_at: string;
+}

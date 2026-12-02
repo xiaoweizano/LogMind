@@ -46,16 +46,17 @@ analyst 无管理权、padmin 项目内全权、跨项目一律 404；真 Postgr
 
 ## Phase 3 --- 文件接入与原始存储
 
--   [ ] 上传初始化/分块/完成 API。
--   [ ] 文件类型、大小、配额校验。
--   [ ] 安全文件名和随机存储 key。
--   [ ] 原始文件持久化。
--   [ ] ZIP/GZIP 流式解压与安全限制。
--   [ ] 文件 hash、generation 和元数据。
--   [ ] 导入任务状态机。
--   [ ] 上传 UI、进度、取消和错误展示。
+-   [x] 上传初始化/分块/完成 API。（raw octet-stream PUT 流式落盘，不经内存聚合）
+-   [x] 文件类型、大小、配额校验。（单文件上限/项目配额，超限 409/422）
+-   [x] 安全文件名和随机存储 key。（服务端随机路径 + 展示名清洗）
+-   [x] 原始文件持久化。（{data_dir}/raw/{project}/{file_id}/{random}）
+-   [x] ZIP/GZIP 流式解压与安全限制。（+TAR.GZ；Zip Slip/加密/符号链接/成员数/压缩比/解压总量限制，测试覆盖）
+-   [x] 文件 hash、generation 和元数据。（sha256 项目级去重；device/inode/size/mtime 指纹）
+-   [x] 导入任务状态机。（queued→running→succeeded/partial/failed；queued 立即取消、running 转取消请求；重试生成新任务）
+-   [x] 上传 UI、进度、取消和错误展示。（XHR 进度回调 + 任务详情页取消/重试）
 
 验收：多文件上传；恶意压缩包/路径测试通过；原始文件可追溯。
+（test_uploads.py：Zip Slip/绝对路径/压缩比炸弹/大小不一致/配额/越权/删除级联均验证；真 PG 18.1 通过）
 
 ## Phase 4 --- 解析与标准化
 

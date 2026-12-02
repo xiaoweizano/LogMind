@@ -115,3 +115,4 @@
   2026-12-02   Phase 0  Claude Code  完成勘察与依赖调研；产出 PHASE0_ASSESSMENT.md 与 ADR-0001~0004；用户确认 D1--D6
   2026-12-02   Phase 1  Claude Code  后端/前端骨架、compose、Dockerfile、Nginx、CI、.env.example 交付；pytest 12 通过、vitest 6 通过；容器验证按 D1-C 延后
   2026-12-02   Phase 2  Claude Code  认证/会话/CSRF、用户与项目 API、RBAC、审计、前端登录与用户/成员管理页；便携 PG 18.1 上 pytest 33 通过、vitest 15 通过；修复 CSRF 协议与 audit NOT NULL 缺陷
+  2026-12-02   Phase 3  Claude Code  分块上传（流式 PUT/合并/sha256 去重）、ZIP/GZIP/TAR.GZ 安全解压（Zip Slip/成员数/压缩比限制）、文件 generation 身份、导入任务状态机与取消/重试、前端文件上传（XHR 进度）与任务详情页；pytest 47 通过、vitest 19 通过

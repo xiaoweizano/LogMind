@@ -90,15 +90,33 @@ def auth_delete(client: TestClient, url: str) -> object:
     return client.delete(url, headers=csrf_header(client))
 
 
+def auth_put(client: TestClient, url: str, content: bytes) -> object:
+    return client.put(
+        url,
+        content=content,
+        headers={"Content-Type": "application/octet-stream", **csrf_header(client)},
+    )
+
+
 @pytest.fixture()
 def admin(client: TestClient) -> dict:
-    """bootstrap 管理员并通过 HTTP 登录，cookies 停留在 client 上。"""
+    """bootstrap 管理员、创建默认项目并登录，cookies 停留在 client 上。"""
+    from sqlalchemy import select
+
     from app.db.postgres import session_scope
+    from app.models import User
+    from app.schemas.project import ProjectCreate
     from app.services.auth.service import bootstrap_admin
+    from app.services.projects.service import create_project
 
     with session_scope() as db:
-        bootstrap_admin(
-            db, email=ADMIN_EMAIL, password=ADMIN_PASSWORD, display_name="系统管理员"
+        bootstrap_admin(db, email=ADMIN_EMAIL, password=ADMIN_PASSWORD, display_name="系统管理员")
+        admin_user = db.execute(select(User).where(User.email == ADMIN_EMAIL)).scalar_one()
+        create_project(
+            db,
+            data=ProjectCreate(name="默认项目", description="测试默认项目"),
+            actor=admin_user,
+            ip=None,
         )
     resp = client.post(
         "/api/v1/auth/login",

@@ -66,6 +66,15 @@ class Settings(BaseSettings):
     read_chunk_bytes: int = 8 * 1024 * 1024
     max_line_bytes: int = 1024 * 1024
 
+    # 上传与配额（Phase 3）
+    upload_part_size_bytes: int = 8 * 1024 * 1024
+    max_upload_size_bytes: int = 16 * 1024 * 1024 * 1024  # 16 GiB（10GB 专项测试目标之上留余量）
+    project_storage_quota_bytes: int = 100 * 1024 * 1024 * 1024  # 100 GiB
+    max_archive_members: int = 500
+    max_archive_total_bytes: int = 16 * 1024 * 1024 * 1024
+    max_archive_member_bytes: int = 16 * 1024 * 1024 * 1024
+    max_archive_ratio: int = 200  # 解压总量/压缩包大小上限，防 Zip Bomb
+
     @property
     def database_url(self) -> str:
         return (

@@ -1,8 +1,10 @@
 import { createRouter, createWebHistory } from "vue-router";
 import AdminUsersView from "@/views/AdminUsersView.vue";
+import FilesView from "@/views/FilesView.vue";
 import HomeView from "@/views/HomeView.vue";
 import LoginView from "@/views/LoginView.vue";
 import ProjectMembersView from "@/views/ProjectMembersView.vue";
+import TaskDetailView from "@/views/TaskDetailView.vue";
 import { useAuthStore } from "@/stores/auth";
 
 const router = createRouter({
@@ -21,6 +23,8 @@ const router = createRouter({
       name: "project-members",
       component: ProjectMembersView,
     },
+    { path: "/files", name: "files", component: FilesView },
+    { path: "/tasks/:taskId", name: "task-detail", component: TaskDetailView },
     { path: "/:pathMatch(.*)*", redirect: "/" },
   ],
 });

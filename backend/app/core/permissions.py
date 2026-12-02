@@ -150,24 +150,31 @@ def require_project_role(min_role: ProjectRole):
     """项目访问依赖工厂。非成员或项目不存在 → 404；角色不足 → 403。"""
 
     def dependency(project_id: UUID, db: DbSession, user: CurrentUser) -> ProjectContext:
-        project = db.get(Project, project_id)
-        if project is None or project.status != ProjectStatus.ACTIVE:
-            raise AppError(ErrorCode.RESOURCE_NOT_FOUND, "Requested resource was not found")
-        if user.global_role == GlobalRole.SYSTEM_ADMIN:
-            return ProjectContext(
-                project=project, user=user, role=ProjectRole.PROJECT_ADMIN, is_system_admin=True
-            )
-        membership = db.execute(
-            select(ProjectMember).where(
-                ProjectMember.project_id == project_id, ProjectMember.user_id == user.id
-            )
-        ).scalar_one_or_none()
-        if membership is None:
-            raise AppError(ErrorCode.RESOURCE_NOT_FOUND, "Requested resource was not found")
-        if rank_of(membership.role) < rank_of(min_role):
-            raise AppError(ErrorCode.PERMISSION_DENIED, "Insufficient project role")
-        return ProjectContext(
-            project=project, user=user, role=membership.role, is_system_admin=False
-        )
+        return check_project_access(db, user, project_id, min_role)
 
     return dependency
+
+
+def check_project_access(
+    db: Session, user: User, project_id: UUID, min_role: ProjectRole
+) -> ProjectContext:
+    """非依赖版本：供无 project_id 路径参数的资源（uploads/tasks/files）复用。"""
+    project = db.get(Project, project_id)
+    if project is None or project.status != ProjectStatus.ACTIVE:
+        raise AppError(ErrorCode.RESOURCE_NOT_FOUND, "Requested resource was not found")
+    if user.global_role == GlobalRole.SYSTEM_ADMIN:
+        return ProjectContext(
+            project=project, user=user, role=ProjectRole.PROJECT_ADMIN, is_system_admin=True
+        )
+    membership = db.execute(
+        select(ProjectMember).where(
+            ProjectMember.project_id == project_id, ProjectMember.user_id == user.id
+        )
+    ).scalar_one_or_none()
+    if membership is None:
+        raise AppError(ErrorCode.RESOURCE_NOT_FOUND, "Requested resource was not found")
+    if rank_of(membership.role) < rank_of(min_role):
+        raise AppError(ErrorCode.PERMISSION_DENIED, "Insufficient project role")
+    return ProjectContext(
+        project=project, user=user, role=membership.role, is_system_admin=False
+    )

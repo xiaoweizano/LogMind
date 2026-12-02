@@ -4,27 +4,29 @@
 
 ## 当前状态
 
--   当前阶段：Phase 1 --- 工程骨架与本地开发环境（本地验证完成；容器实机验证按决策 D1-C 延后）
+-   当前阶段：Phase 3 --- 文件接入与原始存储（待开始）
 -   总体状态：In Progress
 -   最近更新：2026-12-02
--   当前 Git commit：见 `git log`（Phase 0 文档提交 + Phase 1 骨架提交）
+-   当前 Git commit：见 `git log`（Phase 0 文档 / Phase 1 骨架 / Phase 2 用户权限）
 
-## Phase 0 产出（已确认）
+## 本地测试基础设施
 
--   `tasks/PHASE0_ASSESSMENT.md`：环境勘察、架构可行性、分阶段计划、
-    每阶段测试验收方案、风险清单、决策点。
--   `docs/adr/ADR-0001`~`ADR-0004`（状态均 Accepted）。
--   用户决策：D1=C（容器验证延后）；D2/D3/D4/D6 按计划执行；D5 暂按
-    GitHub Actions 交付 workflow，执行待仓库托管平台确定。
+-   便携 PostgreSQL 18.1（EDB binaries zip，F 盘）：`F:\dev-cache\pgsql`，
+    数据目录 `backend/.data-test/pgdata`，端口 **5433**，用户 `logmind`，
+    数据库 `logmind`（trust 认证，仅本机测试）。
+    启动：`F:/dev-cache/pgsql/bin/pg_ctl.exe -D F:\Log\backend\.data-test\pgdata -o "-p 5433" start`
+-   集成测试经 **Alembic 迁移**建表（`alembic upgrade head`），每用例 TRUNCATE 业务表。
+    迁移 0002（users/workspaces/projects/project_members/sessions/audit_logs + 默认工作区）
+    已在真实 PG 上验证。
 
 ## 阶段状态
 
-  阶段                   状态          测试                         备注
-  ---------------------- ------------- ---------------------------- ------
-  Phase 0 仓库勘察       Done          评审通过                     2026-12-02
-  Phase 1 工程骨架       Done          见下方"已执行测试"           容器实机验证与 CI 执行延后（D1-C/D5）
-  Phase 2 用户与权限     Not Started   ---
-  Phase 3 文件接入       Not Started   ---
+  阶段                   状态          测试                          备注
+  ---------------------- ------------- ----------------------------- ------
+  Phase 0 仓库勘察       Done          评审通过                      2026-12-02
+  Phase 1 工程骨架       Done          见下方"已执行测试"            容器实机验证与 CI 执行延后（D1-C/D5）
+  Phase 2 用户与权限     Done          pytest 33 passed（含真 PG 集成）2026-12-02
+  Phase 3 文件接入       Not Started   ---                           下一步
   Phase 4 解析标准化     Not Started   ---
   Phase 5 异步与大文件   Not Started   ---
   Phase 6 搜索           Not Started   ---
@@ -36,41 +38,55 @@
 
 允许状态：Not Started / In Progress / Blocked / Done。
 
-## 已执行测试（Phase 1，2026-12-02）
+## 已执行测试（Phase 2，2026-12-02）
 
-后端（`backend/`，uv + Python 3.12.13）：
+后端（真 PostgreSQL 18.1 集成）：
 
--   `uv lock --default-index https://pypi.org/simple` → Resolved 95 packages。
--   `uv sync --default-index https://pypi.org/simple` → 安装成功（含
-    anthropic 2.16.0 / openai 3.62.2 补装）。
--   `uv run pytest` → **12 passed**（健康检查、错误信封、配置校验、Argon2）。
--   `uv run ruff check app` → All checks passed!
--   `uv run mypy` → Success: no issues found in 25 source files。
--   `uv run alembic history` → `0001_baseline (head)` 正常。
--   核心包导入冒烟：fastapi 0.165.0 / celery 5.7.0 / kombu 5.7.0 /
-    redis-py 8.2.0 / sqlalchemy 2.1.9 / opensearch-py 3.2.0 / psycopg 3.3.9 /
-    clickhouse-connect 1.14.0。
+-   `uv run pytest` → **33 passed**（集成 20 + 单元 13）：
+    -   认证流：登录/登出/`/me`、错误消息不泄露账号存在性、3 次失败锁定
+        （429）、CSRF 缺失/伪造/签名篡改均 403、改密吊销全部会话、禁用用户
+        立即失效、bootstrap-admin 重复初始化拒绝。
+    -   RBAC 矩阵：viewer 只读、analyst 无管理权、project_admin 项目内全权
+        但全局操作 403、**跨项目访问一律 404（IDOR 不泄露存在性）**、未认证
+        401、system admin 跨项目可见可管、最后一名项目管理员不可移除。
+    -   审计：登录失败（denied）留痕、user/project/member 操作留痕、项目
+        管理员只见本项目审计、system admin 全局可见。
+-   `uv run ruff check app` / `uv run mypy` → 全绿（50 文件）。
+-   `alembic upgrade head` 在真 PG 上执行成功（迁移 0002）。
 
-前端（`frontend/`，Node 22.14.0）：
+前端（Node 22.14）：
 
--   `npm install` → 成功，无 peer 依赖冲突（eslint 10 × eslint-plugin-vue 10
-    组合成立）。
--   `npm run lint` → 0 errors（格式 warning 已 `--fix` 清零）。
--   `npm run typecheck`（vue-tsc --noEmit）→ 通过（已适配 TS 6.0 弃用
-    `baseUrl` 的变更）。
--   `npm run test`（vitest）→ **6 passed**（API 封装错误信封、HomeView
-    三态渲染）。
--   `npm run build` → 通过（有 chunk >500kB 提示：Element Plus 全量引入，
-    按需引入/代码分割列入后续优化）。
+-   `npm run lint` → 0 问题；`npm run typecheck`（vue-tsc）→ 通过。
+-   `npm run test`（vitest）→ **15 passed**：API 封装（信封解析、CSRF 头自动
+    注入/GET 不带）、auth store（登录/登出/失败置空/项目定位）、LoginView
+    （渲染/空表单/错误/成功跳转）。
+-   `npm run build` → 通过。
 
-## Phase 1 延后事项（决策 D1-C / D5）
+## Phase 2 实现要点与决策记录
+
+-   会话：不透明 token（服务端只存 SHA-256 摘要）+ HttpOnly/SameSite=Lax
+    cookie；滑动续期 + 绝对上限；CSRF double-submit（cookie 带 HMAC 签名、
+    头与 cookie 全值一致、摘要与会话绑定），见 ADR-0004。
+-   邮箱校验：**不使用 email-validator**（保留域黑名单会拒绝 `@corp.local`
+    等内网域名），改用 `schemas/common.EmailAddress` 正则（ADR-0001 验证点 6）。
+-   角色模型：`users.global_role`（system_admin/user）+ `project_members.role`
+    （project_admin/analyst/viewer），V1 不建独立 roles 表（DATA_MODEL §2 的
+    role_id 简化为枚举列；如需扩展再迁移）。
+-   登录限速：用户级计数锁定（默认 5 次 / 15 分钟，配置可调）+ 审计；IP 维度
+    留待后续（审计存 ip_hash 摘要）。
+-   过程中发现并修复的真实缺陷：CSRF 头与"去签名 token"比较导致永拒（协议
+    统一为全值一致）；audit_logs.resource_type 误定 NOT NULL；EmailStr 拒绝
+    .local 域名。
+
+## Phase 1/2 延后事项（决策 D1-C / D5）
 
 1.  容器实机验证：`deploy/docker-compose.yml` 全服务 healthy、
-    `alembic upgrade head`、readiness 返回 200（CI `integration` job
-    已按手动触发条件交付）。
-2.  ADR-0001 运行时冒烟三项：celery+kombu×redis-py（元数据约束已核对通过）、
-    opensearch-py 3.2 × server 3.10.1、clickhouse-connect 1.14 × server 26.8。
-3.  CI 实际执行：workflow 已交付；待仓库托管平台（GitHub/内网 GitLab）确定。
+    `alembic upgrade head`、readiness 返回 200（CI `integration` job 已固化）。
+2.  ADR-0001 运行时冒烟三项：celery+kombu×redis-py、opensearch-py 3.2 ×
+    server 3.10.1、clickhouse-connect 1.14 × server 26.8。
+3.  CI 实际执行与 Playwright E2E（登录/用户管理/成员管理流程）待容器栈可用。
+4.  Phase 2 集成测试现依赖便携 PG（端口 5433）；容器栈可用后可切回 compose
+    PostgreSQL（`TEST_PG_PORT` 环境变量可覆盖）。
 
 ## 已知风险
 
@@ -83,13 +99,13 @@
 -   实时目录采集只覆盖 LogMind 主机本地可访问目录，V1 不支持远程 Agent。
 -   容器栈未实机验证（D1-C）：compose、Dockerfile、nginx 配置为首次执行，
     可能存在需修正项；已在 CI `integration` job 固化验证步骤。
--   国际网络依赖公司代理（PyPI/npm 可达；`files.pythonhosted.org` 偶发
-    TLS 抖动，重试可恢复）；内网 Nexus 镜像缺新版本包，项目显式锁定官方
-    PyPI 索引。
--   Windows 开发注意：`alembic.ini` 须保持 ASCII（configparser 按 GBK
-    解码）；健康检查在依赖缺失时每组件约 1--4 秒失败等待，属预期。
+-   国际网络依赖公司代理（下载大文件可能中断，已验证 curl 断点续传可恢复）；
+    内网 Nexus 镜像缺新版本包，项目显式锁定官方 PyPI 索引。
+-   Windows 开发注意：`alembic.ini` 须保持 ASCII（configparser 按 GBK 解码）；
+    健康检查在依赖缺失时每组件约 1--4 秒失败等待，属预期。
 -   前端 Element Plus 全量引入导致主 chunk >500kB；按需引入优化列入
     Phase 10 前任意时点。
+-   登录限速目前为用户级（PG 计数）；分布式/IP 级限速在部署规模扩大时评估。
 
 ## 变更记录
 
@@ -97,4 +113,5 @@
   ------------ -------- ------------ --------------------------------------
   待开始       ---      ---          初始状态
   2026-12-02   Phase 0  Claude Code  完成勘察与依赖调研；产出 PHASE0_ASSESSMENT.md 与 ADR-0001~0004；用户确认 D1--D6
-  2026-12-02   Phase 1  Claude Code  后端/前端骨架、compose、Dockerfile、Nginx、CI、.env.example 交付；pytest 12 通过、vitest 6 通过、ruff/mypy/vue-tsc/eslint 全绿；容器验证按 D1-C 延后
+  2026-12-02   Phase 1  Claude Code  后端/前端骨架、compose、Dockerfile、Nginx、CI、.env.example 交付；pytest 12 通过、vitest 6 通过；容器验证按 D1-C 延后
+  2026-12-02   Phase 2  Claude Code  认证/会话/CSRF、用户与项目 API、RBAC、审计、前端登录与用户/成员管理页；便携 PG 18.1 上 pytest 33 通过、vitest 15 通过；修复 CSRF 协议与 audit NOT NULL 缺陷

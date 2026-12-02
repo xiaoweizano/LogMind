@@ -67,6 +67,7 @@
 | prettier | ~3.10.1 | 格式化 |
 | happy-dom | ~21.0.4 | Vitest DOM 环境 |
 | @vue/test-utils | ~2.6.0 | 组件测试 |
+| @pinia/testing | ~2.0.2 | Pinia store 组件测试（Phase 2 引入；需配 `createSpy: vi.fn`） |
 
 ### 基础设施镜像（生产 tag 精确锁定，禁用 latest）
 
@@ -95,6 +96,9 @@
 4. pytest 9 + pytest-asyncio 1.5 + FastAPI TestClient 组合：已在 Windows 本机
    单元测试中验证（见 IMPLEMENTATION_STATUS.md）。
 5. vitest 5 × vite 8 peer 依赖：`npm install` 解析结果确认（见状态文件）。
+6. **不引入 email-validator**（Phase 2 决策）：其保留域黑名单会拒绝
+   `@corp.local` 等企业内网域名，而这对内网日志平台是合法邮箱；改用
+   schemas/common.EmailAddress 轻量正则校验（已删除该依赖）。
 
 ## 网络前提
 

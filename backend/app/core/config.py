@@ -30,6 +30,13 @@ class Settings(BaseSettings):
     request_timeout_seconds: float = 30.0
     health_timeout_seconds: float = 2.0
 
+    # 会话（ADR-0004）：滑动过期 + 绝对过期上限
+    session_sliding_seconds: int = 24 * 3600
+    session_absolute_seconds: int = 7 * 24 * 3600
+    # 登录限速：连续失败 N 次锁定 M 秒
+    login_max_failed_attempts: int = 5
+    login_lockout_seconds: int = 900
+
     # PostgreSQL（控制面：用户/项目/任务/元数据）
     postgres_host: str = "localhost"
     postgres_port: int = 5432

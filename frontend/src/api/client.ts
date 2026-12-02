@@ -30,20 +30,30 @@ async function parseErrorResponse(resp: Response): Promise<ApiError> {
   return new ApiError("HTTP_ERROR", `请求失败（HTTP ${resp.status}）`, undefined, resp.status);
 }
 
-/** 统一 fetch 封装：JSON 解析、超时与错误信封转换。 */
+/** 从 cookie 读取 CSRF 值（登录后由服务端下发 logmind_csrf，可读 cookie）。 */
+function getCookie(name: string): string | null {
+  const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+const CSRF_COOKIE = "logmind_csrf";
+const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+/** 统一 fetch 封装：JSON 解析、超时、CSRF 头与错误信封转换。 */
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = init?.method ?? "GET";
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    ...((init?.headers as Record<string, string>) ?? {}),
+  };
+  if (STATE_CHANGING_METHODS.has(method.toUpperCase())) {
+    headers["X-CSRF-Token"] = getCookie(CSRF_COOKIE) ?? "";
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
   let resp: Response;
   try {
-    resp = await fetch(path, {
-      ...init,
-      signal: controller.signal,
-      headers: {
-        Accept: "application/json",
-        ...init?.headers,
-      },
-    });
+    resp = await fetch(path, { ...init, headers, signal: controller.signal });
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") {
       throw new ApiError("TIMEOUT", "请求超时", undefined, undefined);

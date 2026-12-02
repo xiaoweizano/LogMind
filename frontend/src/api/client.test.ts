@@ -49,4 +49,26 @@ describe("apiFetch", () => {
     expect((err as ApiError).code).toBe("HTTP_ERROR");
     expect((err as ApiError).status).toBe(502);
   });
+
+  it("状态变更请求自动携带与 cookie 一致的 CSRF 头", async () => {
+    document.cookie = "logmind_csrf=csrfvalue.deadbeef; path=/";
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) => new Response("{}", { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    await apiFetch("/api/v1/projects", { method: "POST", body: "{}" });
+    const headers = (fetchMock.mock.calls[0]?.[1]?.headers ?? {}) as Record<string, string>;
+    expect(headers["X-CSRF-Token"]).toBe("csrfvalue.deadbeef");
+  });
+
+  it("GET 请求不携带 CSRF 头", async () => {
+    document.cookie = "logmind_csrf=csrfvalue.deadbeef; path=/";
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) => new Response("{}", { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    await apiFetch("/api/v1/projects");
+    const headers = (fetchMock.mock.calls[0]?.[1]?.headers ?? {}) as Record<string, string>;
+    expect(headers["X-CSRF-Token"]).toBeUndefined();
+  });
 });

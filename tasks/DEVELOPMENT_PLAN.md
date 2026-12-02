@@ -32,16 +32,17 @@
 
 ## Phase 2 --- 用户、项目与权限
 
--   [ ] 安全管理员初始化。
--   [ ] 登录、登出、会话管理。
--   [ ] 用户管理。
--   [ ] 项目 CRUD。
--   [ ] 项目成员与角色。
--   [ ] 后端统一权限依赖。
--   [ ] 审计日志。
--   [ ] 前端登录、项目切换、用户管理页面。
+-   [x] 安全管理员初始化。（`app.cli bootstrap-admin` 交互式；已存在管理员时拒绝）
+-   [x] 登录、登出、会话管理。（服务端 session + HttpOnly cookie + CSRF 绑定会话，ADR-0004）
+-   [x] 用户管理。（system admin 专用；含禁用/启用、密码重置并吊销会话）
+-   [x] 项目 CRUD。（创建者为 project_admin；删除仅 system admin）
+-   [x] 项目成员与角色。（viewer/analyst/project_admin；最后一名管理员保护）
+-   [x] 后端统一权限依赖。（app/core/permissions.py；非成员 404 / 角色不足 403）
+-   [x] 审计日志。（全部权限变更留痕；系统级与项目级查询范围隔离）
+-   [x] 前端登录、项目切换、用户管理页面。（+成员管理页；Playwright E2E 待容器栈可用后补）
 
-验收：角色矩阵和跨项目越权测试通过。
+验收：角色矩阵和跨项目越权测试通过。（test_projects_rbac.py：viewer 只读、
+analyst 无管理权、padmin 项目内全权、跨项目一律 404；真 PostgreSQL 18.1 上通过）
 
 ## Phase 3 --- 文件接入与原始存储
 

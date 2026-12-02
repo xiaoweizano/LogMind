@@ -1,6 +1,6 @@
 """测试夹具。
 
-环境变量必须在导入应用模块之前设置；settings 缓存每用例强制刷新。
+环境变量必须在导入应用模块之前设置；settings 与存储客户端缓存每用例强制刷新。
 """
 
 from __future__ import annotations
@@ -18,8 +18,22 @@ from app.core.config import get_settings
 from app.main import create_app
 
 
+def _clear_storages() -> None:
+    from app.db import clickhouse, opensearch, postgres, redis_client
+
+    postgres.get_engine.cache_clear()
+    postgres.get_session_factory.cache_clear()
+    redis_client.get_redis.cache_clear()
+    clickhouse.get_clickhouse_client.cache_clear()
+    opensearch.get_opensearch_client.cache_clear()
+
+
 @pytest.fixture(autouse=True)
 def _fresh_settings() -> None:
+    get_settings.cache_clear()
+    _clear_storages()
+    yield
+    _clear_storages()
     get_settings.cache_clear()
 
 

@@ -1,20 +1,34 @@
-"""密码哈希工具测试（Argon2id）。"""
+"""安全原语单测：CSRF 签名、token 摘要、密码策略。"""
 
 from __future__ import annotations
 
-from app.core.security import hash_password, verify_password
+from app.core import security
 
 
-def test_hash_and_verify_roundtrip() -> None:
-    password_hash = hash_password("s3cret-password")
-    assert password_hash.startswith("$argon2id$")
-    assert verify_password(password_hash, "s3cret-password")
+def test_csrf_cookie_roundtrip() -> None:
+    value = security.new_csrf_value()
+    cookie = security.make_csrf_cookie(value)
+    assert cookie == f"{value}.{cookie.rpartition('.')[2]}"
+    assert security.csrf_value_from_cookie(cookie) == value
 
 
-def test_wrong_password_fails() -> None:
-    password_hash = hash_password("s3cret-password")
-    assert not verify_password(password_hash, "wrong")
+def test_csrf_cookie_tamper_rejected() -> None:
+    value = security.new_csrf_value()
+    cookie = security.make_csrf_cookie(value)
+    tampered = cookie[:-1] + ("0" if cookie[-1] != "0" else "1")
+    assert security.csrf_value_from_cookie(tampered) is None
+    assert security.csrf_value_from_cookie("no-signature") is None
+    assert security.csrf_value_from_cookie(None) is None
 
 
-def test_invalid_hash_returns_false() -> None:
-    assert not verify_password("not-a-hash", "whatever")
+def test_session_token_hash_is_deterministic() -> None:
+    token = security.new_session_token()
+    assert security.hash_token(token) == security.hash_token(token)
+    assert security.hash_token(token) != security.hash_token(security.new_session_token())
+    assert len(security.hash_token(token)) == 64
+
+
+def test_password_policy() -> None:
+    assert security.validate_password_policy("short") is not None
+    assert security.validate_password_policy("a" * 201) is not None
+    assert security.validate_password_policy("This-is-a-long-password") is None

@@ -33,6 +33,26 @@ def create_ingestion_task(
     return task
 
 
+def dispatch_ingestion(task: IngestionTask) -> bool:
+    """投递到 Celery 队列；broker 不可用或派发关闭时任务保持 queued
+    （scheduler 兜底重投，worker 侧按状态幂等跳过）。"""
+    import logging
+
+    from app.core.config import get_settings
+
+    logger = logging.getLogger(__name__)
+    if not get_settings().dispatch_enabled:
+        return False
+    try:
+        from app.tasks.ingestion_tasks import run_ingestion
+
+        run_ingestion.delay(str(task.id))
+        return True
+    except Exception as exc:  # broker 不可达/未部署：不阻塞上传主流程
+        logger.warning("dispatch ingestion task %s failed: %s", task.id, exc)
+        return False
+
+
 def cancel_task(db: Session, *, task: IngestionTask, user: User, ip: str | None) -> IngestionTask:
     """queued → cancelled（立即可取消）；running → cancel_requested（Phase 5 worker 响应）。"""
     if task.status == TaskStatus.QUEUED:

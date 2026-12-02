@@ -67,7 +67,32 @@ function formatTime(value: string | null): string {
   return value ? new Date(value).toLocaleString() : "—";
 }
 
-onMounted(refresh);
+onMounted(() => {
+  refresh();
+  // SSE 实时进度（终态自动关闭，见后端 /tasks/{id}/events）
+  const source = new EventSource(`/api/v1/tasks/${taskId}/events`);
+  source.addEventListener("progress", (ev: MessageEvent) => {
+    try {
+      const snapshot = JSON.parse(ev.data as string) as Partial<TaskOut>;
+      if (task.value) {
+        task.value = { ...task.value, ...snapshot };
+      }
+      const status = snapshot.status;
+      if (
+        status === "succeeded" ||
+        status === "failed" ||
+        status === "cancelled" ||
+        status === "partial"
+      ) {
+        source.close();
+        void refresh();
+      }
+    } catch {
+      source.close();
+    }
+  });
+  source.onerror = () => source.close();
+});
 </script>
 
 <template>

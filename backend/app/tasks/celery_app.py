@@ -16,7 +16,7 @@ celery_app = Celery(
     "logmind",
     broker=settings.redis_url,
     backend=settings.redis_url,
-    include=[],
+    include=["app.tasks.ingestion_tasks"],
 )
 
 celery_app.conf.update(
@@ -26,4 +26,7 @@ celery_app.conf.update(
     task_track_started=True,
     result_expires=24 * 3600,
     broker_transport_options={"visibility_timeout": 3600},
+    # 快速失败：broker 不可用时不长时间阻塞 API 请求线程
+    broker_connection_timeout=1.0,
+    task_publish_retry_policy={"max_retries": 2, "interval_start": 0.2, "interval_step": 0.5},
 )

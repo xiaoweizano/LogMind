@@ -6,6 +6,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
+from sse_starlette.sse import EventSourceResponse
 
 from app.api.v1.auth import client_ip
 from app.core.errors import AppError, ErrorCode
@@ -21,6 +22,15 @@ from app.models.enums import ProjectRole, TaskStatus
 from app.schemas.common import Page, clamp_paging
 from app.schemas.files import TaskOut
 from app.services.tasks import service as tasks_service
+
+TERMINAL_STATUSES = frozenset(
+    {
+        TaskStatus.SUCCEEDED,
+        TaskStatus.CANCELLED,
+        TaskStatus.FAILED,
+        TaskStatus.PARTIAL,
+    }
+)
 
 router = APIRouter(tags=["tasks"])
 
@@ -107,4 +117,43 @@ def retry_task(
     task = _task_or_404(db, task_id)
     check_project_access(db, user, task.project_id, ProjectRole.ANALYST)
     new_task = tasks_service.retry_task(db, task=task, user=user, ip=client_ip(request))
+    tasks_service.dispatch_ingestion(new_task)
     return _task_out(new_task)
+
+
+@router.get("/tasks/{task_id}/events")
+def task_events(task_id: UUID, db: DbSession, user: CurrentUser) -> EventSourceResponse:
+    """SSE 任务进度流；终态后立即关闭（CLAUDE.md：任务详情与进度推送）。"""
+    import asyncio
+    import json as json_mod
+
+    task = _task_or_404(db, task_id)
+    check_project_access(db, user, task.project_id, ProjectRole.VIEWER)
+
+    async def stream():  # type: ignore[no-untyped-def]
+        from app.db.postgres import session_scope
+
+        while True:
+            with session_scope() as d:
+                current = d.get(IngestionTask, task_id)
+                if current is None:
+                    break
+                payload = json_mod.dumps(
+                    {
+                        "status": current.status.value,
+                        "bytes_total": current.bytes_total,
+                        "bytes_processed": current.bytes_processed,
+                        "events_parsed": current.events_parsed,
+                        "events_written": current.events_written,
+                        "parse_errors": current.parse_errors,
+                        "current_stage": current.current_stage,
+                    },
+                    ensure_ascii=False,
+                )
+                terminal = current.status in TERMINAL_STATUSES
+            yield {"event": "progress", "data": payload}
+            if terminal:
+                break
+            await asyncio.sleep(1.0)
+
+    return EventSourceResponse(stream())

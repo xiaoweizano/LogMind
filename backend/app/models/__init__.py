@@ -3,6 +3,7 @@
 from app.models.audit import AuditLog
 from app.models.base import Base
 from app.models.files import DataSource, FileGeneration, IngestionTask, LogFile, UploadSession
+from app.models.ingestion import TaskBatch, TaskCheckpoint
 from app.models.project import Project, ProjectMember, Workspace
 from app.models.user import AuthSession, User
 
@@ -16,6 +17,8 @@ __all__ = [
     "LogFile",
     "Project",
     "ProjectMember",
+    "TaskBatch",
+    "TaskCheckpoint",
     "UploadSession",
     "User",
     "Workspace",

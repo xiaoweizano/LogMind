@@ -75,6 +75,9 @@ class Settings(BaseSettings):
     max_archive_member_bytes: int = 16 * 1024 * 1024 * 1024
     max_archive_ratio: int = 200  # 解压总量/压缩包大小上限，防 Zip Bomb
 
+    # 任务派发：测试环境可关闭（无 broker 时避免连接重试拖慢）
+    dispatch_enabled: bool = True
+
     @property
     def database_url(self) -> str:
         return (

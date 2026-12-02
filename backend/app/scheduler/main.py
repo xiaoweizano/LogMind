@@ -1,23 +1,60 @@
-"""Scheduler 进程：周期任务注册表。
+"""Scheduler 进程：周期任务。
 
-Phase 9 起在此注册：目录扫描、保留策略、reconciliation 对账、清理与健康任务
-（ARCHITECTURE.md §3）。当前为进程骨架，仅做心跳，不注册任何业务任务。
+已注册任务：
+- queued 摄取任务兜底重投（broker 短暂不可用/重启期间积压的 queued 任务）
+Phase 9 起再注册：目录扫描、保留策略、reconciliation 对账、清理与健康任务。
 """
 
 from __future__ import annotations
 
 import logging
 import time
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select
 
 logger = logging.getLogger(__name__)
 
-_HEARTBEAT_INTERVAL_SECONDS = 30.0
+HEARTBEAT_INTERVAL_SECONDS = 30.0
+SWEEP_MAX_AGE_SECONDS = 60
+SWEEP_LIMIT = 100
 
 
-def run_forever(interval_seconds: float = _HEARTBEAT_INTERVAL_SECONDS) -> None:
+def sweep_queued_ingestion(*, max_age_seconds: int = SWEEP_MAX_AGE_SECONDS,
+                           limit: int = SWEEP_LIMIT) -> int:
+    """把长时间滞留 queued 的摄取任务重新投递（幂等：worker 侧按状态跳过）。"""
+    from app.db.postgres import session_scope
+    from app.models import IngestionTask
+    from app.models.enums import TaskStatus
+    from app.services.tasks.service import dispatch_ingestion
+
+    cutoff = datetime.now(UTC) - timedelta(seconds=max_age_seconds)
+    dispatched = 0
+    with session_scope() as db:
+        tasks = db.execute(
+            select(IngestionTask)
+            .where(IngestionTask.status == TaskStatus.QUEUED, IngestionTask.created_at <= cutoff)
+            .limit(limit)
+        ).scalars().all()
+        ids = [t.id for t in tasks]
+    for task_id in ids:
+        with session_scope() as db:
+            task = db.get(IngestionTask, task_id)
+            if task is not None and task.status == TaskStatus.QUEUED:
+                if dispatch_ingestion(task):
+                    dispatched += 1
+    if dispatched:
+        logger.info("sweep re-dispatched %s queued ingestion tasks", dispatched)
+    return dispatched
+
+
+def run_forever(interval_seconds: float = HEARTBEAT_INTERVAL_SECONDS) -> None:
     logger.info("scheduler started")
     while True:
-        # 周期任务在后续阶段注册到 jobs 注册表后于此统一调度
+        try:
+            sweep_queued_ingestion()
+        except Exception:
+            logger.exception("scheduler sweep failed")
         time.sleep(interval_seconds)
 
 

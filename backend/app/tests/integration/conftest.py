@@ -15,6 +15,7 @@ import os
 os.environ.setdefault("LOGMIND_APP_ENV", "test")
 os.environ.setdefault("LOGMIND_HEALTH_TIMEOUT_SECONDS", "0.5")
 os.environ.setdefault("LOGMIND_DATA_DIR", "./.data-test")
+os.environ.setdefault("LOGMIND_DISPATCH_ENABLED", "false")  # 无 broker 测试环境不投递
 # 登录限速确定性：3 次失败锁定 120 秒
 os.environ.setdefault("LOGMIND_LOGIN_MAX_FAILED_ATTEMPTS", "3")
 os.environ.setdefault("LOGMIND_LOGIN_LOCKOUT_SECONDS", "120")

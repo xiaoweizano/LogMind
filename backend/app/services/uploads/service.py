@@ -187,8 +187,9 @@ def complete_upload(
     if existing is not None:
         logger.info("duplicate upload detected, sha256=%s -> file %s", digest, existing.id)
         files.append(existing)
-    else:
-        files = _ingest_merged(
+    created_tasks: list[IngestionTask] = []
+    if existing is None:
+        files, created_tasks = _ingest_merged(
             db,
             session=session,
             merged=merged,
@@ -217,6 +218,10 @@ def complete_upload(
     )
     store.remove_upload_session(str(session.id))
     db.commit()
+    from app.services.tasks.service import dispatch_ingestion
+
+    for task in created_tasks:
+        dispatch_ingestion(task)
     return files, duplicate
 
 
@@ -230,7 +235,7 @@ def _ingest_merged(
     user: User,
     settings: Settings,
     store: RawFileStore,
-) -> list[LogFile]:
+) -> tuple[list[LogFile], list[IngestionTask]]:
     source = db.get(DataSource, session.source_id)
     assert source is not None
     results: list[LogFile] = []
@@ -270,6 +275,11 @@ def _ingest_merged(
         db.flush()
         return log_file
 
+    created_tasks: list[IngestionTask] = []
+
+    def make_task(log_file: LogFile) -> None:
+        created_tasks.append(create_ingestion_task(db, log_file=log_file, user=user))
+
     head = archive_mod.read_head(merged)
     kind = archive_mod.detect_archive(session.original_name, head)
     if kind == "zip":
@@ -286,7 +296,7 @@ def _ingest_merged(
         for member in members:
             member_file = persist_one(member.path, member.member_name, FileStatus.IMPORTING)
             results.append(member_file)
-            create_ingestion_task(db, log_file=member_file, user=user)
+            make_task(member_file)
     elif kind == "gzip":
         member = archive_mod.extract_gzip(
             merged,
@@ -302,7 +312,7 @@ def _ingest_merged(
         )
         member_file = persist_one(member.path, decompressed_name, FileStatus.IMPORTING)
         results.append(member_file)
-        create_ingestion_task(db, log_file=member_file, user=user)
+        make_task(member_file)
     elif kind == "targz":
         members = archive_mod.extract_targz(
             merged,
@@ -317,12 +327,12 @@ def _ingest_merged(
         for member in members:
             member_file = persist_one(member.path, member.member_name, FileStatus.IMPORTING)
             results.append(member_file)
-            create_ingestion_task(db, log_file=member_file, user=user)
+            make_task(member_file)
     else:
         log_file = persist_one(merged, session.original_name, FileStatus.IMPORTING)
         results.append(log_file)
-        create_ingestion_task(db, log_file=log_file, user=user)
-    return results
+        make_task(log_file)
+    return results, created_tasks
 
 
 def staging_dir_for(store: RawFileStore, upload_id: str, sub: str) -> Path:

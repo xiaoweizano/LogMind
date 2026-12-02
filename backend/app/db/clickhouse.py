@@ -8,12 +8,8 @@ from __future__ import annotations
 from functools import lru_cache
 
 import clickhouse_connect
-from clickhouse_connect.driver import httputil
 
 from app.core.config import get_settings
-
-# 健康检查要求快速失败；导入/查询重试由服务层策略控制（Phase 5/6）
-_pool_manager = httputil.get_pool_manager(max_retries=0)
 
 
 @lru_cache(maxsize=1)
@@ -27,7 +23,8 @@ def get_clickhouse_client() -> clickhouse_connect.driver.Client:  # type: ignore
         database=settings.clickhouse_database,
         connect_timeout=3,
         send_receive_timeout=15,
-        pool_mgr=_pool_manager,
+        # 注：不使用 httputil.get_pool_manager(max_retries=0)——与新版 urllib3 的
+        # PoolKey 不兼容（本机实测）；快速失败语义由 connect_timeout 保证。
         # 行数上限由服务层强制（CLAUDE.md §4：分页必须有上限），不禁用客户端限制
     )
 

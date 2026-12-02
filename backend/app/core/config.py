@@ -82,6 +82,9 @@ class Settings(BaseSettings):
     search_max_timespan_days: float = 30.0
     search_rate_limit_per_min: int = 120
 
+    # AI（Phase 8）：云端外发全局开关，默认关闭（SECURITY_DEPLOYMENT.md §1）
+    ai_cloud_enabled: bool = False
+
     @property
     def database_url(self) -> str:
         return (

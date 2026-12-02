@@ -1,0 +1,190 @@
+"""Phase 8 测试：脱敏语料/schema/证据校验（单元）+ Provider 契约与编排（真 PG）。"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx
+import pytest
+
+from app.ai.context_builder import build_evidence_context
+from app.ai.orchestrator import check_cloud_allowed
+from app.ai.providers import AnthropicProvider, OpenAICompatibleProvider
+from app.ai.redaction import RedactionEngine
+from app.ai.schemas import parse_model_output, validate_evidence_refs
+from app.core.errors import AppError
+
+# ---- 脱敏语料 ----
+
+REDACTION_CORPUS = [
+    ("password=Sup3rSecret!", "«PASSWORD#1»"),
+    ("api_key: sk-live-abc123", "«API_KEY#1»"),
+    ("Authorization: Bearer eyJhbGciOi.e30.sig", "«AUTHORIZATION#1»"),
+    ("postgres://admin:s3cret@db:5432/app", "«DB_URL#1»"),
+    ("contact alice@corp.local", "«EMAIL#1»"),
+    ("call 13812345678 now", "«PHONE#1»"),
+]
+
+
+def test_redaction_corpus() -> None:
+    engine = RedactionEngine()
+    for original, _ in REDACTION_CORPUS:
+        result = engine.redact(f"log line with {original} inside")
+        assert original not in result.text
+        assert len(result.mapping) >= 1
+
+
+def test_redaction_consistent_replacement() -> None:
+    engine = RedactionEngine()
+    r1 = engine.redact("password=Aaa111 password=Aaa111")
+    # 同一原值映射到同一占位符
+    assert r1.text.count("«PASSWORD#1»") == 2
+    r2 = engine.redact("password=Bbb222")
+    # 不同原值不同占位符
+    assert "«PASSWORD#2»" in r2.text
+
+
+def test_redaction_policy_version_stable() -> None:
+    from app.ai.redaction import REDACTION_POLICY_VERSION
+
+    assert REDACTION_POLICY_VERSION == "1"
+
+
+# ---- 结构化输出与证据校验 ----
+
+VALID_OUTPUT = """{
+  "summary": "数据库连接耗尽",
+  "observations": [{"statement": "pool exhausted", "evidence_refs": ["ev-1"]}],
+  "hypotheses": [{"statement": "慢查询占用", "confidence": "medium",
+                   "reasoning": "超时集中", "evidence_refs": ["ev-1", "ev-fake"]}],
+  "alternative_causes": ["网络抖动"],
+  "unknowns": ["连接数上限配置"],
+  "recommendations": [{"action": "扩容连接池", "reason": "耗尽", "risk": "low"}]
+}"""
+
+
+def test_parse_model_output_valid() -> None:
+    result = parse_model_output(VALID_OUTPUT)
+    assert result.summary == "数据库连接耗尽"
+    assert result.observations[0].evidence_refs == ["ev-1"]
+
+
+def test_parse_model_output_invalid_json() -> None:
+    with pytest.raises(AppError):
+        parse_model_output("not json at all")
+
+
+def test_parse_model_output_bad_confidence_rejected() -> None:
+    bad = VALID_OUTPUT.replace('"medium"', '"definitely"')
+    with pytest.raises(AppError):
+        parse_model_output(bad)
+
+
+def test_fake_evidence_refs_dropped() -> None:
+    result = parse_model_output(VALID_OUTPUT)
+    cleaned, dropped = validate_evidence_refs(result, allowed_ids={"ev-1"})
+    assert cleaned.hypotheses[0].evidence_refs == ["ev-1"]
+    assert dropped == ["ev-fake"]
+
+
+# ---- 上下文构建 ----
+
+def test_evidence_context_dedupe_budget() -> None:
+    events = [
+        {"event_id": f"e{i}", "event_time": datetime(2026, 6, 1, tzinfo=UTC),
+         "level": "ERROR", "message": "x" * 2000}
+        for i in range(50)
+    ]
+    context = build_evidence_context(events)
+    assert len(context.events) <= 30
+    assert context.omitted_count > 0
+    assert context.omitted_summary
+
+
+# ---- Provider 契约（httpx MockTransport，无真实网络） ----
+
+def _mock_client(handler: Any) -> httpx.AsyncClient:
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+def test_anthropic_provider_contract() -> None:
+    captured: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["headers"] = dict(request.headers)
+        captured["body"] = request.read()
+        return httpx.Response(200, json={
+            "model": "claude-fable-5-1",
+            "content": [{"type": "text", "text": '{"summary": "ok"}'}],
+            "usage": {"input_tokens": 100, "output_tokens": 50},
+        })
+
+    provider = AnthropicProvider(api_key="sk-test", client=_mock_client(handler))
+    import asyncio
+
+    resp = asyncio.run(provider.generate(
+        messages=[{"role": "user", "content": "hello"}],
+        model="claude-fable-5-1", max_tokens=500, timeout_seconds=10,
+    ))
+    assert "/v1/messages" in captured["url"]
+    assert captured["headers"]["x-api-key"] == "sk-test"
+    assert resp.token_input == 100 and resp.token_output == 50
+    assert resp.text.startswith('{"summary"')
+
+
+def test_openai_compat_provider_ollama_base_url() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert "/v1/chat/completions" in str(request.url)
+        assert "localhost:11434" in str(request.url)
+        return httpx.Response(200, json={
+            "model": "qwen2.5:14b",
+            "choices": [{"message": {"content": '{"summary": "ok"}'}}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+        })
+
+    provider = OpenAICompatibleProvider(base_url="http://localhost:11434", client=_mock_client(handler))
+    import asyncio
+
+    resp = asyncio.run(provider.generate(
+        messages=[{"role": "user", "content": "hi"}],
+        model="qwen2.5:14b", max_tokens=100, timeout_seconds=5,
+    ))
+    assert resp.token_output == 5
+
+
+# ---- 三层外发门禁 ----
+
+def test_cloud_gate_blocks_by_default() -> None:
+    from types import SimpleNamespace
+
+    from app.core.config import get_settings
+
+    provider = SimpleNamespace(is_local=False, enabled=True)
+    project = SimpleNamespace(ai_settings={"cloud_enabled": True})
+    settings = get_settings()  # 默认 ai_cloud_enabled=False
+    with pytest.raises(AppError) as exc:
+        check_cloud_allowed(provider=provider, project=project, settings=settings)
+    assert "全局关闭" in exc.value.message
+
+
+def test_cloud_gate_local_provider_bypasses() -> None:
+    from types import SimpleNamespace
+
+    settings = SimpleNamespace(ai_cloud_enabled=False)
+    provider = SimpleNamespace(is_local=True, enabled=True)
+    project = SimpleNamespace(ai_settings={})
+    # 本地 Provider 不受云端开关限制
+    check_cloud_allowed(provider=provider, project=project, settings=settings)
+
+
+def test_cloud_gate_project_policy_off() -> None:
+    from types import SimpleNamespace
+
+    settings = SimpleNamespace(ai_cloud_enabled=True)
+    provider = SimpleNamespace(is_local=False, enabled=True)
+    project = SimpleNamespace(ai_settings={})
+    with pytest.raises(AppError) as exc:
+        check_cloud_allowed(provider=provider, project=project, settings=settings)
+    assert "显式开启" in exc.value.message

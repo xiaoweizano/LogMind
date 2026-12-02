@@ -54,15 +54,41 @@ def pg_engine() -> Engine:
     return get_engine()
 
 
+DEFAULT_RULES = [
+    ("error-level", "level", "ERROR", "high"),
+    ("fatal-level", "level", "FATAL", "critical"),
+    ("timeout", "keyword", "Timeout", "high"),
+    ("connection-refused", "keyword", "Connection refused", "high"),
+    ("oom", "keyword", "OOM", "critical"),
+    ("disk-full", "keyword", "Disk full", "high"),
+    ("exception", "exception", "Exception", "medium"),
+]
+
+
 @pytest.fixture(autouse=True)
 def _clean_tables(pg_engine: Engine) -> None:
     with pg_engine.begin() as conn:
         conn.execute(
             text(
-                "TRUNCATE sessions, audit_logs, project_members, projects, users "
-                "RESTART IDENTITY CASCADE"
+                "TRUNCATE sessions, audit_logs, project_members, projects, users,"
+                " task_batches, task_checkpoints, ingestion_tasks, file_generations,"
+                " log_files, upload_sessions, data_sources, incident_events, incidents,"
+                " anomaly_groups, detection_rules, ai_analyses, ai_provider_configs"
+                " RESTART IDENTITY CASCADE"
             )
         )
+        # 重新播种全局默认检测规则（迁移 0005 的种子数据）
+        for name, match_type, pattern, severity in DEFAULT_RULES:
+            conn.execute(
+                text(
+                    "INSERT INTO detection_rules (id, project_id, name, match_type,"
+                    " pattern, severity, enabled, version, created_at, updated_at)"
+                    " VALUES (gen_random_uuid(), NULL, :name, :match_type, :pattern,"
+                    " :severity, 1, 1, now(), now())"
+                ),
+                {"name": name, "match_type": match_type, "pattern": pattern,
+                 "severity": severity},
+            )
 
 
 @pytest.fixture()
@@ -97,6 +123,10 @@ def auth_put(client: TestClient, url: str, content: bytes) -> object:
         content=content,
         headers={"Content-Type": "application/octet-stream", **csrf_header(client)},
     )
+
+
+def auth_put_json(client: TestClient, url: str, json: dict | None = None) -> object:
+    return client.put(url, json=json, headers=csrf_header(client))
 
 
 @pytest.fixture()

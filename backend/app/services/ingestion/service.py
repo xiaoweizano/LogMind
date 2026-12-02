@@ -62,6 +62,7 @@ def execute_ingestion(
     task_id: str,
     *,
     sink: EventsSink,
+    index_sink: EventsSink | None = None,
     cancel_check: Callable[[], bool] | None = None,
     max_batch_events: int = 5000,
     max_batch_bytes: int = 8 * 1024 * 1024,
@@ -148,6 +149,14 @@ def execute_ingestion(
                 f"sink write failed at batch {batch_seq}: {exc}"
             ) from exc
         batch.status = BatchStatus.COMMITTED
+        # 可选二级索引（OpenSearch）：失败降级 os_skipped，不影响事件主存储（ACCEPTANCE §4）
+        if index_sink is not None:
+            try:
+                index_sink.write(rows, batch_seq)
+                batch.status = BatchStatus.OS_COMMITTED
+            except Exception:
+                logger.exception("index sink failed; batch %s marked os_skipped", batch_seq)
+                batch.status = BatchStatus.OS_SKIPPED
         _upsert_checkpoint(db, task.id, generation.id, byte_end, batch_seq)
         events_written += len(rows)
         batch_seq += 1

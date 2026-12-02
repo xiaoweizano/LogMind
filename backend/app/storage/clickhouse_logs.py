@@ -1,0 +1,120 @@
+"""日志检索存储层接口与 ClickHouse 实现（游标分页、超时、上限）。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from app.search.query import Cursor, ParsedQuery, build_ch_where
+
+SEARCH_COLUMNS = [
+    "event_id", "event_time", "level", "service", "host", "logger",
+    "trace_id", "message", "parser_name", "parse_status", "raw_preview",
+    "file_id", "byte_start", "byte_end", "line_start", "line_end",
+]
+
+MAX_SEARCH_LIMIT = 100
+
+
+@dataclass
+class SearchParams:
+    project_id: str
+    time_start: Any
+    time_end: Any
+    filters: dict[str, str | None]
+    parsed: ParsedQuery
+    cursor: Cursor | None
+    limit: int
+
+
+@dataclass
+class SearchResult:
+    events: list[dict[str, Any]]
+    next_cursor: Cursor | None
+
+
+class LogStore(Protocol):
+    def search(self, params: SearchParams) -> SearchResult: ...
+
+    def get_event(self, project_id: str, event_id: str) -> dict[str, Any] | None: ...
+
+    def context(
+        self, project_id: str, event: dict[str, Any], before: int, after: int
+    ) -> list[dict[str, Any]]: ...
+
+
+class ClickHouseLogStore:
+    """游标 keyset 分页（(event_time, event_id) DESC）；查询超时由连接设置。"""
+
+    def __init__(self, client: Any | None = None) -> None:
+        self._client = client
+
+    def _ensure_client(self) -> Any:
+        if self._client is None:
+            from app.db.clickhouse import get_clickhouse_client
+
+            self._client = get_clickhouse_client()
+        return self._client
+
+    def search(self, params: SearchParams) -> SearchResult:
+        where, bind = build_ch_where(
+            project_id=params.project_id,
+            time_start=params.time_start,
+            time_end=params.time_end,
+            filters=params.filters,
+            parsed=params.parsed,
+            cursor=params.cursor,
+        )
+        query = (
+            f"SELECT {', '.join(SEARCH_COLUMNS)} FROM events FINAL WHERE {where} "
+            f"ORDER BY (event_time, event_id) DESC LIMIT {int(params.limit)}"
+        )
+        result = self._ensure_client().query(
+            query,
+            parameters=bind,
+            settings={"max_execution_time": 15},
+        )
+        rows = [dict(zip(SEARCH_COLUMNS, row, strict=True)) for row in result.result_rows]
+        next_cursor = None
+        if len(rows) == params.limit:
+            last = rows[-1]
+            next_cursor = Cursor(
+                event_time=last["event_time"], event_id=str(last["event_id"])
+            )
+        return SearchResult(events=rows, next_cursor=next_cursor)
+
+    def get_event(self, project_id: str, event_id: str) -> dict[str, Any] | None:
+        cols = ", ".join(SEARCH_COLUMNS)
+        result = self._ensure_client().query(
+            f"SELECT {cols} FROM events FINAL "
+            "WHERE project_id = {p:String} AND event_id = {e:String} LIMIT 1",
+            parameters={"p": project_id, "e": event_id},
+        )
+        if not result.result_rows:
+            return None
+        return dict(zip(SEARCH_COLUMNS, result.result_rows[0], strict=True))
+
+    def context(
+        self, project_id: str, event: dict[str, Any], before: int, after: int
+    ) -> list[dict[str, Any]]:
+        cols = ", ".join(SEARCH_COLUMNS)
+        result = self._ensure_client().query(
+            f"SELECT {cols} FROM events FINAL "
+            "WHERE project_id = {p:String} AND file_id = {f:String} "
+            "AND byte_start < {s:UInt64} "
+            "ORDER BY byte_start DESC LIMIT {b:UInt64}",
+            parameters={"p": project_id, "f": str(event["file_id"]),
+                        "s": int(event["byte_start"]), "b": int(before)},
+        )
+        before_rows = [dict(zip(SEARCH_COLUMNS, r, strict=True)) for r in result.result_rows]
+        result2 = self._ensure_client().query(
+            f"SELECT {cols} FROM events FINAL "
+            "WHERE project_id = {p:String} AND file_id = {f:String} "
+            "AND byte_start > {s:UInt64} "
+            "ORDER BY byte_start ASC LIMIT {a:UInt64}",
+            parameters={"p": project_id, "f": str(event["file_id"]),
+                        "s": int(event["byte_start"]), "a": int(after)},
+        )
+        after_rows = [dict(zip(SEARCH_COLUMNS, r, strict=True)) for r in result2.result_rows]
+        before_rows.reverse()
+        return before_rows + [event] + after_rows

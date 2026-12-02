@@ -21,11 +21,17 @@ from app.tasks.celery_app import celery_app
 def run_ingestion(self: Any, task_id: str) -> dict[str, object]:
     from app.services.ingestion.service import build_cancel_check, execute_ingestion
     from app.storage.clickhouse_events import ClickHouseEventsSink, ensure_schema
+    from app.storage.opensearch_index import OpenSearchIndexer
 
     ensure_schema()
     sink = ClickHouseEventsSink()
+    try:
+        index_sink: Any = OpenSearchIndexer()
+    except Exception:
+        index_sink = None  # OS 不可用：批次降级 os_skipped
     return execute_ingestion(
         task_id,
         sink=sink,
+        index_sink=index_sink,
         cancel_check=build_cancel_check(task_id),
     )

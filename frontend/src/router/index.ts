@@ -3,6 +3,7 @@ import AdminUsersView from "@/views/AdminUsersView.vue";
 import FilesView from "@/views/FilesView.vue";
 import HomeView from "@/views/HomeView.vue";
 import LoginView from "@/views/LoginView.vue";
+import LogsExplorerView from "@/views/LogsExplorerView.vue";
 import ProjectMembersView from "@/views/ProjectMembersView.vue";
 import TaskDetailView from "@/views/TaskDetailView.vue";
 import { useAuthStore } from "@/stores/auth";
@@ -25,6 +26,7 @@ const router = createRouter({
     },
     { path: "/files", name: "files", component: FilesView },
     { path: "/tasks/:taskId", name: "task-detail", component: TaskDetailView },
+    { path: "/search", name: "search", component: LogsExplorerView },
     { path: "/:pathMatch(.*)*", redirect: "/" },
   ],
 });

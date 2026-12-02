@@ -17,7 +17,7 @@ import hmac as hmac_module
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import Depends, Request
@@ -51,6 +51,7 @@ class ProjectContext:
     user: User
     role: ProjectRole
     is_system_admin: bool
+    event: Any | None = None  # 资源级端点附带的事件对象（logs 路由使用）
 
 
 def rank_of(role: ProjectRole) -> int:

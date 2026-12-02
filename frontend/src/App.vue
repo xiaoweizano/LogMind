@@ -72,6 +72,11 @@ async function onLogout(): Promise<void> {
         </router-link>
         <router-link
           v-if="auth.currentProjectId"
+          to="/search"
+          class="header-link"
+        >检索</router-link>
+        <router-link
+          v-if="auth.currentProjectId"
           to="/files"
           class="header-link"
         >文件</router-link>

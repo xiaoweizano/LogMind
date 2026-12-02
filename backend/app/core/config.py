@@ -78,6 +78,10 @@ class Settings(BaseSettings):
     # 任务派发：测试环境可关闭（无 broker 时避免连接重试拖慢）
     dispatch_enabled: bool = True
 
+    # 搜索（Phase 6）
+    search_max_timespan_days: float = 30.0
+    search_rate_limit_per_min: int = 120
+
     @property
     def database_url(self) -> str:
         return (

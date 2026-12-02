@@ -29,9 +29,17 @@ def run_ingestion(self: Any, task_id: str) -> dict[str, object]:
         index_sink: Any = OpenSearchIndexer()
     except Exception:
         index_sink = None  # OS 不可用：批次降级 os_skipped
-    return execute_ingestion(
+    summary = execute_ingestion(
         task_id,
         sink=sink,
         index_sink=index_sink,
         cancel_check=build_cancel_check(task_id),
     )
+    if summary.get("status") == "succeeded":
+        try:
+            from app.tasks.analysis_tasks import run_analysis_for_task
+
+            run_analysis_for_task.delay(task_id)
+        except Exception:  # broker 抖动：scheduler 兜底（分析可由后续任务补跑）
+            pass
+    return summary

@@ -16,7 +16,7 @@ celery_app = Celery(
     "logmind",
     broker=settings.redis_url,
     backend=settings.redis_url,
-    include=["app.tasks.ingestion_tasks"],
+    include=["app.tasks.ingestion_tasks", "app.tasks.analysis_tasks"],
 )
 
 celery_app.conf.update(

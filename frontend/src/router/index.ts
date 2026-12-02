@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from "vue-router";
 import AdminUsersView from "@/views/AdminUsersView.vue";
+import AnomaliesView from "@/views/AnomaliesView.vue";
 import FilesView from "@/views/FilesView.vue";
 import HomeView from "@/views/HomeView.vue";
 import LoginView from "@/views/LoginView.vue";
@@ -27,6 +28,7 @@ const router = createRouter({
     { path: "/files", name: "files", component: FilesView },
     { path: "/tasks/:taskId", name: "task-detail", component: TaskDetailView },
     { path: "/search", name: "search", component: LogsExplorerView },
+    { path: "/anomalies", name: "anomalies", component: AnomaliesView },
     { path: "/:pathMatch(.*)*", redirect: "/" },
   ],
 });

@@ -26,8 +26,8 @@
   Phase 0 仓库勘察       Done          评审通过                      2026-12-02
   Phase 1 工程骨架       Done          见下方"已执行测试"            容器实机验证与 CI 执行延后（D1-C/D5）
   Phase 2 用户与权限     Done          pytest 33 passed（含真 PG 集成）2026-12-02
-  Phase 3 文件接入       Not Started   ---                           下一步
-  Phase 4 解析标准化     Not Started   ---
+  Phase 3 文件接入       Done          pytest 47 passed；vitest 19 passed  2026-12-02
+  Phase 4 解析标准化     In Progress   ---
   Phase 5 异步与大文件   Not Started   ---
   Phase 6 搜索           Not Started   ---
   Phase 7 异常检测       Not Started   ---

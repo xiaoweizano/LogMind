@@ -4,115 +4,126 @@
 
 ## 当前状态
 
--   当前阶段：Phase 3 --- 文件接入与原始存储（待开始）
--   总体状态：In Progress
+-   当前阶段：Phase 11 --- 安全、压测、部署与发布（本地可交付项完成；性能专项与
+    容器实机验收按决策 D1-C 延后）
+-   总体状态：In Progress（代码全部阶段完成；RC 门槛对照见 §发布门槛对照）
 -   最近更新：2026-12-02
--   当前 Git commit：见 `git log`（Phase 0 文档 / Phase 1 骨架 / Phase 2 用户权限）
+-   当前 Git commit：见 `git log`（Phase 0~11 各阶段独立提交）
 
-## 本地测试基础设施
+## 测试基础设施
 
--   便携 PostgreSQL 18.1（EDB binaries zip，F 盘）：`F:\dev-cache\pgsql`，
-    数据目录 `backend/.data-test/pgdata`，端口 **5433**，用户 `logmind`，
-    数据库 `logmind`（trust 认证，仅本机测试）。
-    启动：`F:/dev-cache/pgsql/bin/pg_ctl.exe -D F:\Log\backend\.data-test\pgdata -o "-p 5433" start`
--   集成测试经 **Alembic 迁移**建表（`alembic upgrade head`），每用例 TRUNCATE 业务表。
-    迁移 0002（users/workspaces/projects/project_members/sessions/audit_logs + 默认工作区）
-    已在真实 PG 上验证。
+-   便携 PostgreSQL 18.1（F:\dev-cache\pgsql，端口 5433，trust 仅本机）；
+    集成测试经 Alembic 迁移建表，每用例清表+重播种默认规则。
+-   测试中不依赖 Redis/CH/OS：broker 派发可关（LOGMIND_DISPATCH_ENABLED），
+    存储层走接口注入（FakeSink/FakeLogStore），真实 CH/OS 交互待容器环境。
+-   吞吐基准：`tools/bench_throughput.py`（本机实测见 §已执行测试）。
 
 ## 阶段状态
 
-  阶段                   状态          测试                          备注
-  ---------------------- ------------- ----------------------------- ------
-  Phase 0 仓库勘察       Done          评审通过                      2026-12-02
-  Phase 1 工程骨架       Done          见下方"已执行测试"            容器实机验证与 CI 执行延后（D1-C/D5）
-  Phase 2 用户与权限     Done          pytest 33 passed（含真 PG 集成）2026-12-02
-  Phase 3 文件接入       Done          pytest 47 passed；vitest 19 passed  2026-12-02
-  Phase 4 解析标准化     In Progress   ---
-  Phase 5 异步与大文件   Not Started   ---
-  Phase 6 搜索           Not Started   ---
-  Phase 7 异常检测       Not Started   ---
-  Phase 8 AI 分析        Not Started   ---
-  Phase 9 实时采集       Not Started   ---
-  Phase 10 报告工作台    Not Started   ---
-  Phase 11 发布验证      Not Started   ---
+  阶段                   状态          测试                              备注
+  ---------------------- ------------- --------------------------------- ------
+  Phase 0 仓库勘察       Done          评审通过                          2026-12-02
+  Phase 1 工程骨架       Done          pytest/vitest/build 全绿          容器项延后（D1-C）
+  Phase 2 用户与权限     Done          RBAC/IDOR 全绿                    2026-12-02
+  Phase 3 文件接入       Done          上传/解压安全全绿                 2026-12-02
+  Phase 4 解析标准化     Done          golden+hypothesis 全绿            2026-12-02
+  Phase 5 异步与大文件   Done          恢复/幂等/取消/SSE 全绿           CH 写入待容器
+  Phase 6 搜索           Done          语法/游标/限流/审计全绿           CH/OS 实测待容器
+  Phase 7 异常检测       Done          规则/聚类/统计/关联全绿           2026-12-02
+  Phase 8 AI 分析        Done          门禁/脱敏/证据校验全绿            云端默认关闭
+  Phase 9 实时采集       Done          增量/轮转/copytruncate 全绿       CH sink 待容器
+  Phase 10 报告工作台    Done          渲染/下载权限/dashboard 全绿      PDF 待容器
+  Phase 11 发布验证      In Progress   安全回归+吞吐基准完成             见 §延后事项
 
 允许状态：Not Started / In Progress / Blocked / Done。
 
-## 已执行测试（Phase 2，2026-12-02）
+## 已执行测试（最终回归，2026-12-02）
 
-后端（真 PostgreSQL 18.1 集成）：
+-   后端：`uv run pytest` → **150 passed**（单元 60+ / 集成 90+，真 PG 18.1）：
+    -   安全：RBAC 矩阵、跨项目 IDOR→404、CSRF 三种攻击路径 403、登录锁定、
+        Zip Slip/绝对路径/压缩比炸弹、配额、密钥不回传、伪造证据 ID 丢弃、
+        报告越权 404、safe_join 路径穿越、错误响应不泄露堆栈。
+    -   可靠性：kill 场景（sink 批次失败→回退 queued→checkpoint 续跑无重复）、
+        取消部分量→续跑完成、终态跳过、OpenSearch 失败降级 os_skipped、
+        broker 不可用降级 + scheduler 兜底重投、采集 offset 续采不重复。
+    -   功能：解析 golden samples（JSON/JSONL/CSV/Nginx/syslog/log4j/Go/.NET/
+        堆栈）× 编码（UTF-8/BOM/GBK/替换）、hypothesis 模糊（解码/切分不抛错）、
+        游标分页不重不漏、报告三格式渲染与下载、AI 全链路（FakeProvider）。
+-   静态：`ruff check`（0 违规）、`mypy`（119 文件 0 错误）。
+-   前端：`eslint` 0 问题、`vue-tsc` 通过、`vitest` **19 passed**、`build` 通过。
+-   吞吐基准（本机，仅流水线单进程）：**28,217 events/s**
+    （20 MiB 确定性样本；修复 ByteLineSplitter O(n²) 缓冲切片缺陷后测得；
+    全链路含 CH 写入的 20k 行/秒目标需专用硬件实测，见延后事项）。
 
--   `uv run pytest` → **33 passed**（集成 20 + 单元 13）：
-    -   认证流：登录/登出/`/me`、错误消息不泄露账号存在性、3 次失败锁定
-        （429）、CSRF 缺失/伪造/签名篡改均 403、改密吊销全部会话、禁用用户
-        立即失效、bootstrap-admin 重复初始化拒绝。
-    -   RBAC 矩阵：viewer 只读、analyst 无管理权、project_admin 项目内全权
-        但全局操作 403、**跨项目访问一律 404（IDOR 不泄露存在性）**、未认证
-        401、system admin 跨项目可见可管、最后一名项目管理员不可移除。
-    -   审计：登录失败（denied）留痕、user/project/member 操作留痕、项目
-        管理员只见本项目审计、system admin 全局可见。
--   `uv run ruff check app` / `uv run mypy` → 全绿（50 文件）。
--   `alembic upgrade head` 在真 PG 上执行成功（迁移 0002）。
+## 发布门槛对照（ACCEPTANCE §7）
 
-前端（Node 22.14）：
+| 门槛 | 状态 |
+| ---- | ---- |
+| P0 功能测试通过 | ✅ 自动化测试覆盖并全绿 |
+| 关键集成测试通过 | ✅ 真 PG 集成；CH/OS 集成待容器 |
+| 安全验收通过 | ✅ 自动化项全绿（映射见下）；渗透级测试未做 |
+| 10GB 专项测试 | ⏳ 生成器/基准就绪；实测需容器+硬件 |
+| 故障恢复测试 | ✅ 关键路径自动化（worker 失败/取消/broker 降级/OS 降级）；磁盘满实测待环境 |
+| Linux 全新部署 | ⏳ compose/脚本就绪；实机验证待容器环境 |
+| 文档/版本/迁移/升级 | ✅ OPERATIONS.md + USER_GUIDE.md + 迁移链 0001~0008 + 回滚说明 |
 
--   `npm run lint` → 0 问题；`npm run typecheck`（vue-tsc）→ 通过。
--   `npm run test`（vitest）→ **15 passed**：API 封装（信封解析、CSRF 头自动
-    注入/GET 不带）、auth store（登录/登出/失败置空/项目定位）、LoginView
-    （渲染/空表单/错误/成功跳转）。
--   `npm run build` → 通过。
+安全验收映射（ACCEPTANCE §5 → 测试）：路径穿越=uploads/safe_join 用例；
+Zip Slip/炸弹=test_uploads；未授权=各资源 401 用例；IDOR=test_projects_rbac；
+CSRF=test_auth_flow；密钥不泄露=test_ai_api；脱敏与外发开关=test_ai 单元+集成；
+SSRF=Provider 仅管理员配置（内网地址白名单策略未实现，列入后续）；DSL 注入=
+test_query；报告下载权限=test_reports。
 
-## Phase 2 实现要点与决策记录
+## 延后事项（需容器环境 / 专用硬件，决策 D1-C）
 
--   会话：不透明 token（服务端只存 SHA-256 摘要）+ HttpOnly/SameSite=Lax
-    cookie；滑动续期 + 绝对上限；CSRF double-submit（cookie 带 HMAC 签名、
-    头与 cookie 全值一致、摘要与会话绑定），见 ADR-0004。
--   邮箱校验：**不使用 email-validator**（保留域黑名单会拒绝 `@corp.local`
-    等内网域名），改用 `schemas/common.EmailAddress` 正则（ADR-0001 验证点 6）。
--   角色模型：`users.global_role`（system_admin/user）+ `project_members.role`
-    （project_admin/analyst/viewer），V1 不建独立 roles 表（DATA_MODEL §2 的
-    role_id 简化为枚举列；如需扩展再迁移）。
--   登录限速：用户级计数锁定（默认 5 次 / 15 分钟，配置可调）+ 审计；IP 维度
-    留待后续（审计存 ip_hash 摘要）。
--   过程中发现并修复的真实缺陷：CSRF 头与"去签名 token"比较导致永拒（协议
-    统一为全值一致）；audit_logs.resource_type 误定 NOT NULL；EmailStr 拒绝
-    .local 域名。
+1.  容器实机验收：compose 全 healthy、Linux 全新机部署、备份恢复演练。
+2.  10GB 单文件全链路、3–5 并发导入、查询 P95、5 秒采集可见延迟实测
+    （工具已就绪：gen_testdata / bench_throughput / reindex / doctor）。
+3.  ADR-0001 运行时冒烟：celery×redis、opensearch-py×server、
+    clickhouse-connect×server 26.8（含 urllib3 PoolKey 兼容问题，见下）。
+4.  Playwright E2E（登录/导入/检索/异常/AI/报告全流程）。
+5.  CI 实际执行（workflow 已交付，待仓库托管平台确定）。
 
-## Phase 1/2 延后事项（决策 D1-C / D5）
+## 已知风险与重要发现
 
-1.  容器实机验证：`deploy/docker-compose.yml` 全服务 healthy、
-    `alembic upgrade head`、readiness 返回 200（CI `integration` job 已固化）。
-2.  ADR-0001 运行时冒烟三项：celery+kombu×redis-py、opensearch-py 3.2 ×
-    server 3.10.1、clickhouse-connect 1.14 × server 26.8。
-3.  CI 实际执行与 Playwright E2E（登录/用户管理/成员管理流程）待容器栈可用。
-4.  Phase 2 集成测试现依赖便携 PG（端口 5433）；容器栈可用后可切回 compose
-    PostgreSQL（`TEST_PG_PORT` 环境变量可覆盖）。
+-   规格风险（继承）：跨库无事务（ADR-0003 幂等方案）、多行歧义、单机内存、
+    AI 脱敏不完美、采集仅本机目录。
+-   **clickhouse-connect 1.14 `get_pool_manager(max_retries=0)` 与新版 urllib3
+    不兼容（PoolKey 参数变更）**——已移除该用法；容器内版本组合需按 ADR-0001
+    验证点 3 实测。
+-   采集 offset 的轮转判定使用 device:inode 稳定标识（mtime/size 每次追加都变，
+    不能进轮转判定）；Windows 与 Linux 的 st_ino 语义差异已在真 PG+本机文件
+    场景验证，容器内 Linux 行为待实测。
+-   目录采集事件暂按整行解析（多行堆栈跨采集批次的合并未做，列为 V1.1 候选）。
+-   登录限速为用户级（PG 计数）；SSRF 白名单策略未实现（Provider 仅 admin 可配）。
+-   Element Plus 全量引入主 chunk >500kB；按需引入列入优化项。
+-   前端 E2E 与容器集成 job 已固化在 CI（`integration` 手动触发）。
 
-## 已知风险
+## 本地运行/验证
 
--   ClickHouse 与 OpenSearch 双写不存在跨库事务，需要幂等和
-    reconciliation。（方案见 ADR-0003）
--   10GB 文件性能取决于硬件、日志格式、索引策略和存储设备。
--   OpenSearch 与 ClickHouse 同机运行需要足够内存和磁盘。
--   多行日志自动识别存在格式歧义，必须允许配置和保留原始数据。
--   云端 AI 的脱敏不能保证识别所有秘密，需默认关闭外发并支持用户审查。
--   实时目录采集只覆盖 LogMind 主机本地可访问目录，V1 不支持远程 Agent。
--   容器栈未实机验证（D1-C）：compose、Dockerfile、nginx 配置为首次执行，
-    可能存在需修正项；已在 CI `integration` job 固化验证步骤。
--   国际网络依赖公司代理（下载大文件可能中断，已验证 curl 断点续传可恢复）；
-    内网 Nexus 镜像缺新版本包，项目显式锁定官方 PyPI 索引。
--   Windows 开发注意：`alembic.ini` 须保持 ASCII（configparser 按 GBK 解码）；
-    健康检查在依赖缺失时每组件约 1--4 秒失败等待，属预期。
--   前端 Element Plus 全量引入导致主 chunk >500kB；按需引入优化列入
-    Phase 10 前任意时点。
--   登录限速目前为用户级（PG 计数）；分布式/IP 级限速在部署规模扩大时评估。
+```bash
+# 后端（需便携 PG 运行中）
+cd backend && uv run pytest
+uv run uvicorn app.main:app --port 8000
+# 前端
+cd frontend && npm run dev        # http://localhost:5173
+# 容器栈（待容器环境）
+cp .env.example .env && docker compose --env-file .env -f deploy/docker-compose.yml up -d
+```
 
 ## 变更记录
 
   日期         阶段     更新人       说明
   ------------ -------- ------------ --------------------------------------
   待开始       ---      ---          初始状态
-  2026-12-02   Phase 0  Claude Code  完成勘察与依赖调研；产出 PHASE0_ASSESSMENT.md 与 ADR-0001~0004；用户确认 D1--D6
-  2026-12-02   Phase 1  Claude Code  后端/前端骨架、compose、Dockerfile、Nginx、CI、.env.example 交付；pytest 12 通过、vitest 6 通过；容器验证按 D1-C 延后
-  2026-12-02   Phase 2  Claude Code  认证/会话/CSRF、用户与项目 API、RBAC、审计、前端登录与用户/成员管理页；便携 PG 18.1 上 pytest 33 通过、vitest 15 通过；修复 CSRF 协议与 audit NOT NULL 缺陷
-  2026-12-02   Phase 3  Claude Code  分块上传（流式 PUT/合并/sha256 去重）、ZIP/GZIP/TAR.GZ 安全解压（Zip Slip/成员数/压缩比限制）、文件 generation 身份、导入任务状态机与取消/重试、前端文件上传（XHR 进度）与任务详情页；pytest 47 通过、vitest 19 通过
+  2026-12-02   Phase 0  Claude Code  勘察与依赖调研；PHASE0_ASSESSMENT 与 ADR-0001~0004；用户确认 D1--D6
+  2026-12-02   Phase 1  Claude Code  前后端骨架、compose/CI；pytest 12、vitest 6
+  2026-12-02   Phase 2  Claude Code  认证/会话/CSRF/RBAC/审计 + 管理页；pytest 33、vitest 15
+  2026-12-02   Phase 3  Claude Code  分块上传/安全解压/generation/任务状态机；pytest 47、vitest 19
+  2026-12-02   Phase 4  Claude Code  解析流水线与 6 类解析器 + 模糊测试；pytest 86
+  2026-12-02   Phase 5  Claude Code  批次/checkpoint/幂等/取消恢复/SSE/生成器；pytest 94
+  2026-12-02   Phase 6  Claude Code  安全查询语法/游标/限流/OS 索引降级/Explorer；pytest 118 之前
+  2026-12-02   Phase 7  Claude Code  规则/聚类/统计/Incident 关联 + 异常中心；pytest 118
+  2026-12-02   Phase 8  Claude Code  Provider/脱敏/证据校验/三层门禁/AI UI
+  2026-12-02   Phase 9  Claude Code  目录采集 allowlist/offset/轮转/copytruncate
+  2026-12-02   Phase 10 Claude Code  报告快照/渲染/下载权限/Dashboard/报告中心
+  2026-12-02   Phase 11 Claude Code  安全回归补充、吞吐基准（28k/s 单进程，修复 O(n²) 切片缺陷）、安装/备份/恢复/doctor 脚本、运维与用户手册、发布门槛对照；性能专项与容器验收延后（D1-C）

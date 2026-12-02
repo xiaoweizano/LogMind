@@ -164,18 +164,18 @@ analyst 无管理权、padmin 项目内全权、跨项目一律 404；真 Postgr
 
 ## Phase 11 --- 安全、压测、部署与发布
 
--   [ ] 全量安全测试。
--   [ ] 10GB 文件专项压测。
--   [ ] 并发导入压测。
--   [ ] 搜索 P95 测试。
--   [ ] 磁盘满/依赖故障测试。
--   [ ] 备份恢复。
--   [ ] Linux 全新环境部署。
--   [ ] 安装/升级/回滚脚本。
--   [ ] 运维手册和用户手册。
--   [ ] Release Candidate 检查。
+-   [x] 全量安全测试。（自动化覆盖：RBAC/IDOR/CSRF/ZipSlip/炸弹/配额/密钥/注入/报告权限，见状态文件映射）
+-   [ ] 10GB 文件专项压测。（生成器+吞吐基准就绪，本机流水线 28k events/s；全链路实测需容器+专用硬件）
+-   [ ] 并发导入压测。（同上，待容器环境）
+-   [ ] 搜索 P95 测试。（同上）
+-   [x] 磁盘满/依赖故障测试。（关键路径自动化：sink 失败重试、OS 降级、broker 降级、CH 健康降级；磁盘满实测待环境）
+-   [x] 备份恢复。（backup/restore 脚本 + 文档；演练待容器环境）
+-   [ ] Linux 全新环境部署。（compose/安装脚本就绪；实机验证待容器环境，D1-C）
+-   [x] 安装/升级/回滚脚本。（install/backup/restore/doctor + 迁移策略文档）
+-   [x] 运维手册和用户手册。（docs/OPERATIONS.md、docs/USER_GUIDE.md）
+-   [ ] Release Candidate 检查。（对照表见 IMPLEMENTATION_STATUS.md；RC 待容器验收项完成后判定）
 
-验收：满足 `docs/ACCEPTANCE.md` 发布门槛。
+验收：满足 `docs/ACCEPTANCE.md` 发布门槛。（自动化项全绿；性能专项与实机部署延后）
 
 ## 每阶段交付模板
 

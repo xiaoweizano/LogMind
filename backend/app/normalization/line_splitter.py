@@ -2,6 +2,10 @@
 
 按字节在 b"\n" 处切分（多字节编码不包含 \n 字节，见 encoding.py 说明），
 每行记录绝对 byte_start/byte_end 与行号；超长行截断并标注。
+
+性能约束：绝不能每行切片缓冲（O(n²) 拷贝，8 MiB 块 + 短行场景下会造成
+数百 GB 的累积 memcpy）。用索引扫描定位行，feed 结束后一次性删除已消费前缀；
+buf_start 的推进只发生在 feed/flush 的收尾处（单一职责，避免双计）。
 """
 
 from __future__ import annotations
@@ -34,35 +38,41 @@ class ByteLineSplitter:
         self._next_line_no = 1
 
     def feed(self, chunk: bytes, chunk_start: int) -> list[RawLine]:
-        if self._buf_start == 0 and self._next_line_no == 1 and not self._buf:
+        if not self._buf and self._next_line_no == 1:
             self._buf_start = chunk_start
         self._buf.extend(chunk)
         lines: list[RawLine] = []
+        search_from = 0
+        consumed = 0
         while True:
-            idx = self._buf.find(b"\n")
+            idx = self._buf.find(b"\n", search_from)
             if idx < 0:
                 break
-            raw = bytes(self._buf[:idx])
-            self._buf = self._buf[idx + 1 :]
-            line = self._emit(raw)
+            raw = bytes(self._buf[consumed:idx])
+            consumed = idx + 1
+            search_from = idx + 1
+            line = self._emit(raw, byte_start=self._buf_start + consumed - 1 - len(raw))
             if line is not None:
                 lines.append(line)
+        if consumed:
+            del self._buf[:consumed]
+            self._buf_start += consumed
         return lines
 
     def flush(self) -> list[RawLine]:
         lines: list[RawLine] = []
         if self._buf:
             raw = bytes(self._buf)
+            byte_start = self._buf_start
             self._buf.clear()
-            line = self._emit(raw)
+            self._buf_start += len(raw)
+            line = self._emit(raw, byte_start=byte_start)
             if line is not None:
                 lines.append(line)
         return lines
 
-    def _emit(self, raw: bytes) -> RawLine | None:
-        byte_start = self._buf_start
+    def _emit(self, raw: bytes, byte_start: int) -> RawLine | None:
         byte_end = byte_start + len(raw)
-        self._buf_start = byte_end + 1  # 越过 \n
         line_no = self._next_line_no
         self._next_line_no += 1
         truncated = len(raw) > self._max

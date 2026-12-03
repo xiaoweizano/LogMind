@@ -243,12 +243,12 @@ onMounted(refresh);
             >
               {{ obs.statement }}
               <el-tag
-                v-for="ref in obs.evidence_refs"
-                :key="ref"
+                v-for="evRef in obs.evidence_refs"
+                :key="evRef"
                 size="small"
                 class="ev-tag"
               >
-                {{ ref }}
+                {{ evRef }}
               </el-tag>
             </li>
           </ul>

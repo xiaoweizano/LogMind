@@ -7,8 +7,7 @@ const RUN = Date.now();
 const NEW_USER_EMAIL = `e2e-user-${RUN}@test.local`;
 const NEW_PROJECT_NAME = `E2E 项目 ${RUN}`;
 
-test.describe.serial("核心流程 E2E（登录 → 用户管理 → 成员 → 上传）", () => {
-  let projectName: string;
+test.describe("核心流程 E2E（登录 → 用户管理 → 成员 → 上传）", () => {
 
   test("管理员登录成功并进入工作台", async ({ page }) => {
     await page.goto("/login");
@@ -30,7 +29,7 @@ test.describe.serial("核心流程 E2E（登录 → 用户管理 → 成员 → 
       description: "端到端测试项目",
     });
     expect(resp.status).toBe(201);
-    projectName = (resp.data as { name: string }).name;
+
 
     // 创建普通用户
     await page.goto("/admin/users");

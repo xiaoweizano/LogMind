@@ -18,7 +18,7 @@ from app.core.permissions import (
     check_project_access,
     require_project_role,
 )
-from app.models import AnomalyGroup, Incident, IncidentEvent
+from app.models import AnomalyGroup, DetectionRule, Incident, IncidentEvent
 from app.models.detection import AnomalyStatus, IncidentStatus
 from app.models.enums import ProjectRole
 from app.schemas.common import Page, clamp_paging
@@ -26,16 +26,36 @@ from app.schemas.detection import (
     AnomalyGroupOut,
     IncidentEventOut,
     IncidentOut,
+    RuleCreate,
+    RuleOut,
+    RuleUpdate,
     StatusUpdateRequest,
 )
 from app.search.query import parse_query
 from app.services.audit.service import write_audit
+from app.services.detection import rules_crud as detection_rules_crud
 from app.storage.clickhouse_logs import SearchParams
 
 router = APIRouter(tags=["anomalies"])
 
+
+def _rule_out(r) -> RuleOut:  # type: ignore[no-untyped-def]
+    return RuleOut(
+        id=r.id,
+        project_id=r.project_id,
+        name=r.name,
+        match_type=r.match_type.value,
+        pattern=r.pattern,
+        severity=r.severity.value,
+        enabled=bool(r.enabled),
+        version=r.version,
+    )
+
 ProjectViewerCtx = Annotated[
     ProjectContext, Depends(require_project_role(ProjectRole.VIEWER))
+]
+ProjectAdminCtx = Annotated[
+    ProjectContext, Depends(require_project_role(ProjectRole.PROJECT_ADMIN))
 ]
 
 ALLOWED_GROUP_STATUSES = {"acknowledged", "resolved", "ignored"}
@@ -283,3 +303,76 @@ def incident_timeline(
             for e in result.events
         ],
     }
+
+
+# ---- 项目级检测规则（全局规则管理在 /detection-rules，System Admin） ----
+
+
+@router.get("/projects/{project_id}/detection-rules", response_model=list[RuleOut])
+def list_project_rules(
+    project_id: UUID,
+    ctx: ProjectViewerCtx,
+    db: DbSession,
+    include_global: bool = True,
+) -> list[RuleOut]:
+    rules = detection_rules_crud.list_rules(
+        db, project_id=project_id, include_global=include_global
+    )
+    return [
+        r for r in (_rule_out(x) for x in rules)
+        if include_global or r.project_id is not None
+    ]
+
+
+@router.post("/projects/{project_id}/detection-rules", response_model=RuleOut, status_code=201)
+def create_project_rule(
+    project_id: UUID,
+    payload: RuleCreate,
+    ctx: ProjectAdminCtx,
+    db: DbSession,
+    request: Request,
+) -> RuleOut:
+    from app.api.v1.auth import client_ip
+
+    rule = detection_rules_crud.create_rule(
+        db, project_id=project_id, data=payload, actor=ctx.user, ip=client_ip(request)
+    )
+    return _rule_out(rule)
+
+
+@router.patch("/projects/{project_id}/detection-rules/{rule_id}", response_model=RuleOut)
+def update_project_rule(
+    project_id: UUID,
+    rule_id: UUID,
+    payload: RuleUpdate,
+    ctx: ProjectAdminCtx,
+    db: DbSession,
+    request: Request,
+) -> RuleOut:
+    from app.api.v1.auth import client_ip
+
+    rule = db.get(DetectionRule, rule_id)
+    if rule is None or rule.project_id != project_id:
+        raise AppError(ErrorCode.RESOURCE_NOT_FOUND, "Requested resource was not found")
+    updated = detection_rules_crud.update_rule(
+        db, rule=rule, data=payload, actor=ctx.user, ip=client_ip(request)
+    )
+    return _rule_out(updated)
+
+
+@router.delete("/projects/{project_id}/detection-rules/{rule_id}", status_code=204)
+def delete_project_rule(
+    project_id: UUID,
+    rule_id: UUID,
+    ctx: ProjectAdminCtx,
+    db: DbSession,
+    request: Request,
+) -> None:
+    from app.api.v1.auth import client_ip
+
+    rule = db.get(DetectionRule, rule_id)
+    if rule is None or rule.project_id != project_id:
+        raise AppError(ErrorCode.RESOURCE_NOT_FOUND, "Requested resource was not found")
+    detection_rules_crud.delete_rule(
+        db, rule=rule, actor=ctx.user, ip=client_ip(request)
+    )

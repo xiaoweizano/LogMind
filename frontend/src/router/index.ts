@@ -10,6 +10,7 @@ const LoginView = () => import("@/views/LoginView.vue");
 const LogsExplorerView = () => import("@/views/LogsExplorerView.vue");
 const ProjectMembersView = () => import("@/views/ProjectMembersView.vue");
 const ReportsView = () => import("@/views/ReportsView.vue");
+const TasksView = () => import("@/views/TasksView.vue");
 const TaskDetailView = () => import("@/views/TaskDetailView.vue");
 
 const router = createRouter({
@@ -29,6 +30,7 @@ const router = createRouter({
       component: ProjectMembersView,
     },
     { path: "/files", name: "files", component: FilesView },
+    { path: "/tasks", name: "tasks", component: TasksView },
     { path: "/tasks/:taskId", name: "task-detail", component: TaskDetailView },
     { path: "/search", name: "search", component: LogsExplorerView },
     { path: "/anomalies", name: "anomalies", component: AnomaliesView },

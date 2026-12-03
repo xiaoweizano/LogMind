@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { ElButton, ElMessage, ElOption, ElSelect } from "element-plus";
-import { computed } from "vue";
+import { ElDropdown, ElDropdownItem, ElDropdownMenu, ElMessage, ElOption, ElSelect } from "element-plus";
+import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
+import ChangePasswordDialog from "@/components/ChangePasswordDialog.vue";
 
 const auth = useAuthStore();
 const router = useRouter();
+const pwdDialogVisible = ref(false);
 
 const ROLE_LABELS: Record<string, string> = {
   system_admin: "系统管理员",
@@ -34,6 +36,14 @@ async function onLogout(): Promise<void> {
     await router.push({ name: "login" });
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : "登出失败，请重试");
+  }
+}
+
+function onUserCommand(command: string): void {
+  if (command === "logout") {
+    void onLogout();
+  } else if (command === "password") {
+    pwdDialogVisible.value = true;
   }
 }
 </script>
@@ -101,18 +111,27 @@ async function onLogout(): Promise<void> {
         >文件</router-link>
         <router-link
           v-if="auth.currentProjectId"
+          to="/tasks"
+          class="header-link"
+        >任务</router-link>
+        <router-link
+          v-if="auth.currentProjectId"
           :to="`/projects/${auth.currentProjectId}/members`"
           class="header-link"
         >
           成员管理
         </router-link>
-        <span class="user-info">{{ auth.user.display_name }}（{{ currentRoleLabel }}）</span>
-        <el-button
-          size="small"
-          @click="onLogout"
-        >
-          退出登录
-        </el-button>
+        <el-dropdown @command="onUserCommand">
+          <span class="user-info user-dropdown-trigger">
+            {{ auth.user.display_name }}（{{ currentRoleLabel }}） ▾
+          </span>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="password">修改密码</el-dropdown-item>
+              <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
       </div>
       <div v-else>
         <router-link
@@ -125,6 +144,8 @@ async function onLogout(): Promise<void> {
       <router-view />
     </el-main>
   </el-container>
+
+  <ChangePasswordDialog v-model="pwdDialogVisible" />
 </template>
 
 <style scoped>

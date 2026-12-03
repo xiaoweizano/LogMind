@@ -31,7 +31,7 @@ class DataSource(Base):
     )
     name: Mapped[str] = mapped_column(String(200))
     source_type: Mapped[DataSourceType] = mapped_column(str_enum(DataSourceType))
-    config_json: Mapped[dict] = mapped_column(Text, default="{}")  # 不存秘密明文
+    config_json: Mapped[str] = mapped_column(Text, default="{}")  # JSON 字符串；不存秘密明文
     status: Mapped[SourceStatus] = mapped_column(
         str_enum(SourceStatus), default=SourceStatus.ACTIVE
     )

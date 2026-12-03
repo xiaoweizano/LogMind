@@ -21,6 +21,7 @@ class UploadInitResponse(BaseModel):
 
 class UploadStatusResponse(BaseModel):
     upload_id: UUID
+    source_id: UUID
     status: str
     original_name: str
     total_size: int

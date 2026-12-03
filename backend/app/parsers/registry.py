@@ -33,7 +33,22 @@ class ParserRegistry:
     def parser_names(self) -> list[str]:
         return [p.name for p in self._parsers]
 
-    def parse(self, text: str) -> ParsedEvent:
+    def parse(self, text: str, forced_parser: str | None = None) -> ParsedEvent:
+        """解析一行；forced_parser 指定时绕过自动识别（PRODUCT_SPEC §5.2 人工覆盖）。
+
+        指定的 parser 不存在或不适用时回落到自动识别，不丢行。
+        """
+        if forced_parser:
+            for parser in self._parsers:
+                if parser.name == forced_parser:
+                    event = parser.parse(text)
+                    if event is not None:
+                        if event.trace_id is None:
+                            event.trace_id = _extract_trace_id(text)
+                        if event.exception_type is None:
+                            event.exception_type, event.exception_text = extract_exception(text)
+                        return event
+                    break
         for parser in self._parsers:
             event = parser.parse(text)
             if event is not None:

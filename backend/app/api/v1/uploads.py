@@ -71,6 +71,7 @@ def _file_out(f: LogFile) -> FileOut:
 def _session_response(session: UploadSession) -> UploadStatusResponse:
     return UploadStatusResponse(
         upload_id=session.id,
+        source_id=session.source_id,
         status=session.status.value,
         original_name=session.original_name,
         total_size=session.total_size,

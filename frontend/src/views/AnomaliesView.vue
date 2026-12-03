@@ -21,6 +21,7 @@ import {
   updateGroupStatus,
   updateIncidentStatus,
 } from "@/api/anomalies";
+import { getEvent } from "@/api/logs";
 import type { AnomalyGroup, Incident, IncidentRelation } from "@/api/anomalies";
 import { useAuthStore } from "@/stores/auth";
 
@@ -39,6 +40,12 @@ const relations = ref<IncidentRelation[]>([]);
 const timelineEvents = ref<
   Array<{ event_id: string; event_time: string | null; level: string; message: string }>
 >([]);
+
+// A8: 异常组样本事件下钻
+const samplesVisible = ref(false);
+const samplesGroup = ref<AnomalyGroup | null>(null);
+const sampleEvents = ref<Array<{ event_id: string; event_time: string | null; level: string; message: string }>>([]);
+const samplesLoading = ref(false);
 
 const SEVERITY_TYPES: Record<string, "danger" | "warning" | "info"> = {
   critical: "danger",
@@ -85,6 +92,24 @@ async function setIncidentStatus(incident: Incident, status: string): Promise<vo
   } catch (err) {
     ElMessage.error(err instanceof ApiError ? err.message : "操作失败");
   }
+}
+
+async function openSamples(group: AnomalyGroup): Promise<void> {
+  const projectId = auth.currentProjectId;
+  if (!projectId) return;
+  samplesGroup.value = group;
+  samplesVisible.value = true;
+  sampleEvents.value = [];
+  const events: typeof sampleEvents.value = [];
+  for (const evId of group.sample_event_ids.slice(0, 5)) {
+    try {
+      const ev = await getEvent(projectId, evId);
+      events.push(ev);
+    } catch {
+      // 单个样本 401/404 时跳过（例如索引重建后事件不存在）
+    }
+  }
+  sampleEvents.value = events;
 }
 
 async function openIncident(incident: Incident): Promise<void> {
@@ -189,9 +214,16 @@ onMounted(refresh);
           />
           <el-table-column
             label="操作"
-            width="200"
+            width="240"
           >
             <template #default="{ row }">
+              <el-button
+                link
+                size="small"
+                @click="openSamples(row as AnomalyGroup)"
+              >
+                样本
+              </el-button>
               <template v-if="canOperate() && row.status === 'open'">
                 <el-button
                   link
@@ -344,7 +376,43 @@ onMounted(refresh);
         </div>
       </div>
     </el-dialog>
-  </section>
+  
+  <el-dialog
+    v-model="samplesVisible"
+    :title="samplesGroup?.title"
+    width="720"
+  >
+    <p
+      v-if="samplesGroup"
+      class="meta"
+    >
+      检测器 {{ samplesGroup.detector_type }} · 出现 {{ samplesGroup.occurrence_count }} 次 ·
+      采样 {{ sampleEvents.length }}/{{ samplesGroup.sample_event_ids.length }}
+    </p>
+    <div
+      v-if="samplesLoading"
+      class="samples"
+    >
+      加载样本中…
+    </div>
+    <div
+      v-else
+      class="samples"
+    >
+      <div
+        v-for="ev in sampleEvents"
+        :key="ev.event_id"
+        class="sample-row"
+      >
+        <span class="sample-time">{{ ev.event_time ? formatTime(ev.event_time) : "—" }}</span>
+        <el-tag size="small">
+          {{ ev.level }}
+        </el-tag>
+        <span class="sample-msg">{{ ev.message }}</span>
+      </div>
+    </div>
+  </el-dialog>
+</section>
 </template>
 
 <style scoped>
@@ -385,6 +453,29 @@ onMounted(refresh);
 }
 
 .tl-msg {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.samples {
+  max-height: 400px;
+  overflow: auto;
+}
+
+.sample-row {
+  display: flex;
+  gap: 8px;
+  font-size: 12px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.sample-time {
+  color: var(--el-text-color-secondary);
+  white-space: nowrap;
+}
+
+.sample-msg {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

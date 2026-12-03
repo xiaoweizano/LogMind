@@ -56,6 +56,8 @@ class FileEventPipeline:
         chunk_size: int = DEFAULT_CHUNK_SIZE,
         start_regex: str | None = None,
         csv_header: list[str] | None = None,
+        auto_csv_header: bool = True,
+        forced_parser: str | None = None,
     ) -> None:
         self._max_line_bytes = max_line_bytes
         self._max_event_bytes = max_event_bytes
@@ -63,15 +65,54 @@ class FileEventPipeline:
         self._chunk_size = chunk_size
         self._start_regex = re.compile(start_regex) if start_regex else None
         self._registry = ParserRegistry(csv_header=csv_header)
+        self._auto_csv_header = auto_csv_header and csv_header is None
+        self._forced_parser = forced_parser
 
     def detect_encoding(self, path: Path) -> str:
         for chunk, _ in read_chunks(path, min(self._chunk_size, 256 * 1024)):
             return detect_file_encoding(chunk)
         return "utf-8"
 
+    @staticmethod
+    def detect_csv_header(path: Path, *, sample_bytes: int = 4096) -> list[str] | None:
+        """CSV 表头自动识别（PRODUCT_SPEC §5.3 自动识别）：首行若为纯标识符
+        列（逗号分隔、无数字/路径特征）则视为表头。"""
+        import csv as csv_mod
+        import io as io_mod
+
+        with open(path, "rb") as f:
+            head = f.read(sample_bytes)
+        if not head:
+            return None
+        newline = b"\n"
+        first_line = head.split(newline, 1)[0]
+        if b"," not in first_line:
+            return None
+        try:
+            text = first_line.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+        try:
+            row = next(csv_mod.reader(io_mod.StringIO(text)))
+        except (csv_mod.Error, StopIteration):
+            return None
+        if len(row) < 2:
+            return None
+        # 表头特征：全部为标识符样式（字母/下划线开头，无数字开头、无空白）
+        if all(
+            re.fullmatch(r"[A-Za-z_][A-Za-z0-9_ .-]{0,60}", cell.strip()) and cell.strip()
+            for cell in row
+        ):
+            return [cell.strip() for cell in row]
+        return None
+
     def iter_events(self, path: Path) -> Iterator[NormalizedEvent]:
         codec_hint = self.detect_encoding(path)
         codec = codec_hint if not codec_hint.startswith("utf-8") else "utf-8"
+        csv_header = self.detect_csv_header(path) if self._auto_csv_header else None
+        if csv_header:
+            # 探测到表头：CSV 解析按表头映射字段（PRODUCT_SPEC §5.3 自动识别）
+            self._registry = ParserRegistry(csv_header=csv_header)
         splitter = ByteLineSplitter(self._max_line_bytes, codec_hint=codec)
         assembler = MultilineAssembler(
             start_regex=self._start_regex,

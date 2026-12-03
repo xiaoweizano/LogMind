@@ -1,0 +1,115 @@
+﻿2026-12-03T05:48:09.9229683Z Current runner version: '2.338.2'
+2026-12-03T05:48:09.9248189Z ##[group]Runner Image Provisioner
+2026-12-03T05:48:09.9248748Z Hosted Compute Agent
+2026-12-03T05:48:09.9249216Z Version: 20261111.635
+2026-12-03T05:48:09.9249639Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-03T05:48:09.9250120Z Build Date: 2026-11-11T01:49:01Z
+2026-12-03T05:48:09.9250532Z Worker ID: {33568179-0715-459b-b0fc-5076ea3d6f70}
+2026-12-03T05:48:09.9250945Z Region: westus3
+2026-12-03T05:48:09.9251330Z Cloud: Azure
+2026-12-03T05:48:09.9251700Z ##[endgroup]
+2026-12-03T05:48:09.9252791Z ##[group]Operating System
+2026-12-03T05:48:09.9253176Z Ubuntu
+2026-12-03T05:48:09.9253687Z 26.04.1
+2026-12-03T05:48:09.9254062Z LTS
+2026-12-03T05:48:09.9254414Z ##[endgroup]
+2026-12-03T05:48:09.9254776Z ##[group]Runner Image
+2026-12-03T05:48:09.9255157Z Image: ubuntu-26.04
+2026-12-03T05:48:09.9255503Z Version: 20261122.9.1
+2026-12-03T05:48:09.9256343Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261122.9/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-03T05:48:09.9257238Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261122.9
+2026-12-03T05:48:09.9257811Z ##[endgroup]
+2026-12-03T05:48:09.9258557Z ##[group]GITHUB_TOKEN Permissions
+2026-12-03T05:48:09.9259999Z Contents: read
+2026-12-03T05:48:09.9260348Z Metadata: read
+2026-12-03T05:48:09.9260741Z Packages: read
+2026-12-03T05:48:09.9261082Z ##[endgroup]
+2026-12-03T05:48:09.9262426Z Secret source: Actions
+2026-12-03T05:48:09.9263088Z Cache mode: write
+2026-12-03T05:48:09.9263881Z Prepare workflow directory
+2026-12-03T05:48:09.9546611Z Prepare all required actions
+2026-12-03T05:48:09.9591112Z Getting action download info
+2026-12-03T05:48:10.3715058Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-03T05:48:10.4350442Z Download action repository 'astral-sh/setup-uv@v6' (SHA:d0cc045d04ccac9d8b7881df0226f9e82c39688e)
+2026-12-03T05:48:11.2089300Z Complete job name: backend
+2026-12-03T05:48:11.2492817Z ##[group]Checking docker version
+2026-12-03T05:48:11.2501285Z ##[command]/usr/bin/docker version --format '{{.Server.APIVersion}}'
+2026-12-03T05:48:11.3215414Z '1.54'
+2026-12-03T05:48:11.3229888Z Docker daemon API version: '1.54'
+2026-12-03T05:48:11.3230378Z ##[command]/usr/bin/docker version --format '{{.Client.APIVersion}}'
+2026-12-03T05:48:11.3380710Z '1.54'
+2026-12-03T05:48:11.3397163Z Docker client API version: '1.54'
+2026-12-03T05:48:11.3402334Z ##[endgroup]
+2026-12-03T05:48:11.3404066Z ##[group]Clean up resources from previous jobs
+2026-12-03T05:48:11.3407788Z ##[command]/usr/bin/docker ps --all --quiet --no-trunc --filter "label=42b384"
+2026-12-03T05:48:11.3542638Z ##[command]/usr/bin/docker network prune --force --filter "label=42b384"
+2026-12-03T05:48:11.3667087Z ##[endgroup]
+2026-12-03T05:48:11.3667405Z ##[group]Create local container network
+2026-12-03T05:48:11.3675112Z ##[command]/usr/bin/docker network create --label 42b384 github_network_9c2ecae9476e4b00b05ce4919bfefbf4
+2026-12-03T05:48:11.4045544Z 533b94671e093a22241c123c3e614fc03dc32a11567bd6d9380cae8a9818c5ce
+2026-12-03T05:48:11.4065671Z ##[endgroup]
+2026-12-03T05:48:11.4083192Z ##[group]Starting postgres service container
+2026-12-03T05:48:11.4098173Z ##[command]/usr/bin/docker pull postgres:18-alpine
+2026-12-03T05:48:12.1606147Z 18-alpine: Pulling from library/postgres
+2026-12-03T05:48:12.3622842Z 45e02dc2fee3: Pulling fs layer
+2026-12-03T05:48:12.3623748Z 4721f81aac5e: Pulling fs layer
+2026-12-03T05:48:12.3624290Z 881fc932939e: Pulling fs layer
+2026-12-03T05:48:12.3624824Z e69a9c2fdea7: Pulling fs layer
+2026-12-03T05:48:12.3625341Z 1645cfdb7f22: Pulling fs layer
+2026-12-03T05:48:12.3625919Z f2d7cafd5afd: Pulling fs layer
+2026-12-03T05:48:12.3626435Z 3f4dea45886b: Pulling fs layer
+2026-12-03T05:48:12.3626967Z bbd27b019c4a: Pulling fs layer
+2026-12-03T05:48:12.5227761Z 45e02dc2fee3: Download complete
+2026-12-03T05:48:12.5228968Z e69a9c2fdea7: Download complete
+2026-12-03T05:48:12.6239814Z f2d7cafd5afd: Download complete
+2026-12-03T05:48:12.6241539Z 3f4dea45886b: Download complete
+2026-12-03T05:48:12.6242448Z bbd27b019c4a: Download complete
+2026-12-03T05:48:12.6243463Z 4721f81aac5e: Download complete
+2026-12-03T05:48:12.6245610Z 881fc932939e: Download complete
+2026-12-03T05:48:12.8228009Z 59826502041d: Download complete
+2026-12-03T05:48:12.8229028Z a89ecea4e9c1: Download complete
+2026-12-03T05:48:12.8244893Z e69a9c2fdea7: Pull complete
+2026-12-03T05:48:12.8278755Z 3f4dea45886b: Pull complete
+2026-12-03T05:48:12.8296557Z 4721f81aac5e: Pull complete
+2026-12-03T05:48:12.8304365Z 881fc932939e: Pull complete
+2026-12-03T05:48:13.4229954Z 1645cfdb7f22: Download complete
+2026-12-03T05:48:14.5872366Z 45e02dc2fee3: Pull complete
+2026-12-03T05:48:14.5889191Z f2d7cafd5afd: Pull complete
+2026-12-03T05:48:14.5893783Z bbd27b019c4a: Pull complete
+2026-12-03T05:48:14.5904614Z 1645cfdb7f22: Pull complete
+2026-12-03T05:48:14.5905281Z Digest: sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+2026-12-03T05:48:14.5905939Z Status: Downloaded newer image for postgres:18-alpine
+2026-12-03T05:48:14.5913688Z docker.io/library/postgres:18-alpine
+2026-12-03T05:48:14.5983152Z ##[command]/usr/bin/docker create --name 75453541fb4e431ea20c7338b9377e69_postgres18alpine_261b13 --label 42b384 --network github_network_9c2ecae9476e4b00b05ce4919bfefbf4 --network-alias postgres -p 5433:5432 --health-cmd "pg_isready -U logmind -d logmind" --health-interval 5s --health-timeout 5s --health-retries 20 -e "POSTGRES_USER=logmind" -e "POSTGRES_PASSWORD" -e "POSTGRES_DB=logmind" -e GITHUB_ACTIONS=true -e CI=true postgres:18-alpine
+2026-12-03T05:48:17.4428256Z 9de6b9eb8e3ffc1409b1858a88fa4413b30628da1dcd141709f7c0e42784be91
+2026-12-03T05:48:17.4452489Z ##[command]/usr/bin/docker start 9de6b9eb8e3ffc1409b1858a88fa4413b30628da1dcd141709f7c0e42784be91
+2026-12-03T05:48:17.6084957Z 9de6b9eb8e3ffc1409b1858a88fa4413b30628da1dcd141709f7c0e42784be91
+2026-12-03T05:48:17.6112426Z ##[command]/usr/bin/docker ps --all --filter id=9de6b9eb8e3ffc1409b1858a88fa4413b30628da1dcd141709f7c0e42784be91 --filter status=running --no-trunc --format "{{.ID}} {{.Status}}"
+2026-12-03T05:48:17.6326293Z 9de6b9eb8e3ffc1409b1858a88fa4413b30628da1dcd141709f7c0e42784be91 Up Less than a second (health: starting)
+2026-12-03T05:48:17.6359228Z ##[command]/usr/bin/docker port 9de6b9eb8e3ffc1409b1858a88fa4413b30628da1dcd141709f7c0e42784be91
+2026-12-03T05:48:17.7186118Z ##[endgroup]
+2026-12-03T05:48:17.7192842Z ##[group]Waiting for all services to be ready
+2026-12-03T05:48:17.7205722Z ##[command]/usr/bin/docker inspect --format="{{if .Config.Healthcheck}}{{print .State.Health.Status}}{{end}}" 9de6b9eb8e3ffc1409b1858a88fa4413b30628da1dcd141709f7c0e42784be91
+2026-12-03T05:48:17.7322618Z unhealthy
+2026-12-03T05:48:17.7349100Z ##[endgroup]
+2026-12-03T05:48:17.7349304Z ##[group]Service container postgres failed.
+2026-12-03T05:48:17.7353059Z ##[command]/usr/bin/docker logs --details 9de6b9eb8e3ffc1409b1858a88fa4413b30628da1dcd141709f7c0e42784be91
+2026-12-03T05:48:17.7471143Z  Error: Database is uninitialized and superuser password is not specified.
+2026-12-03T05:48:17.7471526Z         You must specify POSTGRES_PASSWORD to a non-empty value for the
+2026-12-03T05:48:17.7471799Z         superuser. For example, "-e POSTGRES_PASSWORD=password" on "docker run".
+2026-12-03T05:48:17.7472010Z  
+2026-12-03T05:48:17.7472171Z         You may also use "POSTGRES_HOST_AUTH_METHOD=trust" to allow all
+2026-12-03T05:48:17.7472408Z         connections without a password. This is *not* recommended.
+2026-12-03T05:48:17.7472608Z  
+2026-12-03T05:48:17.7472736Z         See PostgreSQL documentation about "trust":
+2026-12-03T05:48:17.7473108Z         https://www.postgresql.org/docs/current/auth-trust.html
+2026-12-03T05:48:17.7495383Z ##[error]Failed to initialize container postgres:18-alpine
+2026-12-03T05:48:17.7500749Z ##[endgroup]
+2026-12-03T05:48:17.7562605Z ##[error]One or more containers failed to start.
+2026-12-03T05:48:17.7640209Z Stop and remove container: 75453541fb4e431ea20c7338b9377e69_postgres18alpine_261b13
+2026-12-03T05:48:17.7643224Z ##[command]/usr/bin/docker rm --force 9de6b9eb8e3ffc1409b1858a88fa4413b30628da1dcd141709f7c0e42784be91
+2026-12-03T05:48:17.7820932Z 9de6b9eb8e3ffc1409b1858a88fa4413b30628da1dcd141709f7c0e42784be91
+2026-12-03T05:48:17.7851625Z Remove container network: github_network_9c2ecae9476e4b00b05ce4919bfefbf4
+2026-12-03T05:48:17.7854774Z ##[command]/usr/bin/docker network rm github_network_9c2ecae9476e4b00b05ce4919bfefbf4
+2026-12-03T05:48:17.8352756Z github_network_9c2ecae9476e4b00b05ce4919bfefbf4
+2026-12-03T05:48:17.8420813Z Cleaning up orphan processes

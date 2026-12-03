@@ -17,7 +17,7 @@ jobs:
         image: postgres:18-alpine
         env:
           POSTGRES_USER: logmind
-          POSTGRES_PASSWORD: ""
+          POSTGRES_PASSWORD: ci-pass
           POSTGRES_DB: logmind
         ports:
           - 5433:5432
@@ -31,7 +31,7 @@ jobs:
       LOGMIND_POSTGRES_HOST: 127.0.0.1
       LOGMIND_POSTGRES_PORT: "5433"
       LOGMIND_POSTGRES_USER: logmind
-      LOGMIND_POSTGRES_PASSWORD: ""
+      LOGMIND_POSTGRES_PASSWORD: ci-pass
       LOGMIND_POSTGRES_DB: logmind
       LOGMIND_DISPATCH_ENABLED: "false"
       LOGMIND_DATA_DIR: ./.data-ci

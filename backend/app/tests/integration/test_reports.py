@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.api.v1.logs import get_log_store
+from app.core.errors import AppError
+from app.reports.service import ReportSnapshot, render_report_files
 from app.tests.integration.conftest import auth_delete, auth_post
 
 
@@ -94,17 +97,23 @@ def test_report_download_missing_format_404(report_client: TestClient, admin: di
     assert missing.status_code == 404
 
 
+@pytest.mark.skipif(
+    sys.platform == "linux",
+    reason="容器镜像内置 pango，PDF 正常渲染；该用例验证 Windows 缺库场景",
+)
 def test_pdf_unavailable_outside_container(report_client: TestClient, admin: dict) -> None:
     """Windows 开发机缺 pango：明确 DEPENDENCY_UNAVAILABLE 而非静默降级。"""
+    snapshot = ReportSnapshot(
+        project_id="p",
+        window_start="2026",
+        window_end="2026",
+        generated_at="2026",
+        totals={},
+        trend=[],
+        top_anomalies=[],
+    )
     from pathlib import Path
 
-    from app.core.errors import AppError
-    from app.reports.service import ReportSnapshot, render_report_files
-
-    snapshot = ReportSnapshot(
-        project_id="p", window_start="2026", window_end="2026",
-        generated_at="2026", totals={}, trend=[], top_anomalies=[],
-    )
     tmp = Path("./.data-test/report-pdf-check")
     with pytest.raises(AppError) as exc:
         render_report_files(snapshot, tmp, ["pdf"])

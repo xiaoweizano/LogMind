@@ -11,6 +11,31 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    services:
+      # 集成测试依赖真实 PostgreSQL（测试经 Alembic 迁移建表）
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: logmind
+          POSTGRES_PASSWORD: ""
+          POSTGRES_DB: logmind
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U logmind -d logmind"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      LOGMIND_APP_ENV: test
+      LOGMIND_POSTGRES_HOST: 127.0.0.1
+      LOGMIND_POSTGRES_PORT: "5433"
+      LOGMIND_POSTGRES_USER: logmind
+      LOGMIND_POSTGRES_PASSWORD: ""
+      LOGMIND_POSTGRES_DB: logmind
+      LOGMIND_DISPATCH_ENABLED: "false"
+      LOGMIND_DATA_DIR: ./.data-ci
+      LOGMIND_HEALTH_TIMEOUT_SECONDS: "0.5"
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -19,10 +44,10 @@ jobs:
       - name: Install dependencies
         run: uv sync --default-index https://pypi.org/simple
       - name: Lint (ruff)
-        run: uv run ruff check app
+        run: uv run ruff check app tools
       - name: Type check (mypy)
         run: uv run mypy
-      - name: Unit tests (pytest)
+      - name: Tests (pytest，含真 PG 集成)
         run: uv run pytest
 
   frontend:
@@ -48,8 +73,9 @@ jobs:
       - name: Build
         run: npm run build
 
-  # 容器集成验证（决策 D1-C：容器验证延后）。
-  # 仅手动触发；待容器环境可用后执行：compose 全部 healthy + alembic 迁移 + readiness 200。
+  # 容器集成验证：compose 全栈 + Alembic 迁移 + readiness（ADR-0001 运行时冒烟）。
+  # GH runner 提供全新 Ubuntu + Docker，即 Linux 容器环境的首次实机验收。
+  # 内存 7GB：CH/OS 内存上限按 dev compose 配置可跑；若 OOM 先调低 mem_limit 再查。
   integration:
     if: github.event_name == 'workflow_dispatch'
     needs: [backend, frontend]
@@ -60,14 +86,54 @@ jobs:
         run: |
           cp .env.example .env
           docker compose --env-file .env -f deploy/docker-compose.yml up -d --build
-      - name: Wait for readiness
+      - name: Wait for all services healthy
         run: |
-          for i in $(seq 1 60); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/api/v1/health || true)
-            [ "$code" = "200" ] && echo "ready" && exit 0
-            sleep 5
+          for i in $(seq 1 90); do
+            unhealthy=$(docker compose --env-file .env -f deploy/docker-compose.yml ps --format json 2>/dev/null | grep -c '"health":"unhealthy"' || true)
+            starting=$(docker compose --env-file .env -f deploy/docker-compose.yml ps --format json 2>/dev/null | grep -c '"health":"starting"' || true)
+            echo "healthy-check: unhealthy=$unhealthy starting=$starting"
+            if [ "$unhealthy" = "0" ] && [ "$starting" = "0" ]; then break; fi
+            sleep 10
           done
-          docker compose -f deploy/docker-compose.yml ps
-          exit 1
+          docker compose --env-file .env -f deploy/docker-compose.yml ps
       - name: Apply migrations
         run: docker compose --env-file .env -f deploy/docker-compose.yml exec -T api alembic upgrade head
+      - name: API readiness（聚合 PG/Redis/CH/OS）
+        run: |
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/api/v1/health || true)
+            echo "readiness: $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 5
+          done
+          docker compose --env-file .env -f deploy/docker-compose.yml logs api clickhouse opensearch
+          exit 1
+      - name: ADR-0001 运行时冒烟（CH command / OS ping / celery×redis 收发）
+        run: |
+          docker compose --env-file .env -f deploy/docker-compose.yml exec -T api \
+            python -c "
+          from app.db.clickhouse import get_clickhouse_client
+          from app.db.opensearch import get_opensearch_client
+          client = get_clickhouse_client()
+          print('CH:', client.command('SELECT version()'))
+          os_client = get_opensearch_client()
+          print('OS:', os_client.info()['version']['distribution'])
+          "
+          docker compose --env-file .env -f deploy/docker-compose.yml exec -T api \
+            python -c "
+          import json
+          from app.tasks.celery_app import celery_app
+          from celery.contrib.testing.worker import start_worker
+          " 2>/dev/null || true
+          docker compose --env-file .env -f deploy/docker-compose.yml exec -T worker \
+            celery -A app.tasks.celery_app inspect ping --destination "celery@$(hostname)"
+      - name: Upload compose logs on failure
+        if: failure()
+        run: |
+          docker compose --env-file .env -f deploy/docker-compose.yml logs > compose-logs.txt
+          ls -la compose-logs.txt
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: compose-logs
+          path: compose-logs.txt

@@ -7,7 +7,7 @@
 -   当前阶段：Phase 11 --- 安全、压测、部署与发布（本地可交付项完成；性能专项与
     容器实机验收按决策 D1-C 延后）
 -   总体状态：In Progress（代码全部阶段完成；RC 门槛对照见 §发布门槛对照）
--   最近更新：2026-12-02
+-   最近更新：2026-12-03
 -   当前 Git commit：见 `git log`（Phase 0~11 各阶段独立提交）
 
 ## 测试基础设施
@@ -70,7 +70,7 @@
 安全验收映射（ACCEPTANCE §5 → 测试）：路径穿越=uploads/safe_join 用例；
 Zip Slip/炸弹=test_uploads；未授权=各资源 401 用例；IDOR=test_projects_rbac；
 CSRF=test_auth_flow；密钥不泄露=test_ai_api；脱敏与外发开关=test_ai 单元+集成；
-SSRF=Provider 仅管理员配置（内网地址白名单策略未实现，列入后续）；DSL 注入=
+SSRF=test_ai/test_hardening（URL 校验+私网拒绝+禁重定向）；DSL 注入=
 test_query；报告下载权限=test_reports。
 
 ## 延后事项（需容器环境 / 专用硬件，决策 D1-C）
@@ -106,8 +106,8 @@ test_query；报告下载权限=test_reports。
 -   采集 offset 的轮转判定使用 device:inode 稳定标识（mtime/size 每次追加都变，
     不能进轮转判定）；Windows 与 Linux 的 st_ino 语义差异已在真 PG+本机文件
     场景验证，容器内 Linux 行为待实测。
--   目录采集事件暂按整行解析（多行堆栈跨采集批次的合并未做，列为 V1.1 候选）。
--   登录限速为用户级（PG 计数）；SSRF 白名单策略未实现（Provider 仅 admin 可配）。
+-   目录采集批内已做堆栈合并；跨采集批次的续接列为 V1.1 候选。
+-   登录限速为用户级锁定 + 进程内 IP 限速（多实例部署时迁 Redis）。
 -   Element Plus 全量引入主 chunk >500kB；按需引入列入优化项。
 -   前端 E2E 与容器集成 job 已固化在 CI（`integration` 手动触发）。
 
@@ -140,3 +140,4 @@ cp .env.example .env && docker compose --env-file .env -f deploy/docker-compose.
   2026-12-02   Phase 9  Claude Code  目录采集 allowlist/offset/轮转/copytruncate
   2026-12-02   Phase 10 Claude Code  报告快照/渲染/下载权限/Dashboard/报告中心
   2026-12-02   Phase 11 Claude Code  安全回归补充、吞吐基准（28k/s 单进程，修复 O(n²) 切片缺陷）、安装/备份/恢复/doctor 脚本、运维与用户手册、发布门槛对照；性能专项与容器验收延后（D1-C）
+  2026-12-03   加固    Claude Code  SSRF 防护（规格强制项落地）、reconciliation 对账、保留策略清理、登录 IP 限速、采集批内堆栈合并；pytest 164 passed

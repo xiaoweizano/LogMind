@@ -1,102 +1,71 @@
-# LogMind V1 --- Claude Code 开发规格包
+# LogMind
 
-本资料包用于指导 Claude Code 实施 LogMind V1。
+面向开发/运维/系统管理员团队的智能日志分析 Web 平台（V1，单机 Linux 部署）。
 
-## 冻结决策
+功能：日志文件上传与持续采集 → 统一解析（JSON/JSONL/CSV/Nginx/syslog/常见文本/堆栈）→ 全文检索 → 规则/聚类/统计异常检测 → 问题关联 → AI 辅助根因分析（默认关闭云端，脱敏+证据约束）→ 报告导出（HTML/PDF/JSON/CSV）。
 
--   单台 Linux 服务器部署，Docker Compose。
--   团队多人使用，用户/角色/项目级授权。
--   默认脱敏，管理员可配置云端 AI 外发策略。
--   Python + FastAPI 后端，Vue 3 + TypeScript 前端。
--   PostgreSQL + Redis + ClickHouse + OpenSearch。
--   模块化单体，API / Worker / Scheduler 独立进程。
--   大文件流式处理，10GB 单文件作为专用验收目标。
--   不在 V1 实现多节点集群、Kubernetes、自动修复。
+技术栈：Python 3.12 + FastAPI + Celery + PostgreSQL + ClickHouse + OpenSearch + Redis｜Vue 3 + TypeScript + Vite + Element Plus｜Docker Compose + Nginx。
 
-## 文件结构
+## 仓库结构
 
-``` text
-LogMind-V1-Development-Spec/
-├── CLAUDE.md
-├── README.md
-├── docs/
-│   ├── PRODUCT_SPEC.md
-│   ├── ARCHITECTURE.md
-│   ├── DATA_MODEL.md
-│   ├── API_AI_SPEC.md
-│   ├── SECURITY_DEPLOYMENT.md
-│   └── ACCEPTANCE.md
-└── tasks/
-    ├── DEVELOPMENT_PLAN.md
-    └── IMPLEMENTATION_STATUS.md
+```text
+backend/            FastAPI 模块化单体（API/Worker/Scheduler 分进程）
+  app/api/v1/       REST API（auth/users/projects/uploads/tasks/logs/anomalies/ai/reports/...）
+  app/ingestion/    解析流水线（分块 Reader/多编码/多行合并/压缩包安全解压）
+  app/detection/    规则引擎/模板聚类/统计突增/Incident 关联
+  app/ai/           Provider 抽象/脱敏引擎/上下文构建/证据校验
+  app/db/migrations/ Alembic（0001~0008）
+  tools/            10GB 测试数据生成器/吞吐基准/CI 监控/索引重建
+frontend/           Vue 3 SPA（登录/工作台/文件/检索/异常中心/AI/报告）
+deploy/             Docker Compose（dev/prod）、镜像构建、nginx、安装/备份/恢复脚本
+docs/               规格（PRODUCT_SPEC 等）、ADR、安全测试报告、运维/用户手册
+tasks/              实施状态追踪（IMPLEMENTATION_STATUS.md）
 ```
 
-## 如何交给 Claude Code
+## 快速开始（本地开发）
 
-1.  在 GitHub 创建 LogMind 仓库，或在本地创建项目目录。
-2.  将本资料包中的全部文件复制到仓库根目录，保留目录结构。
-3.  在仓库根目录启动 Claude Code。
-4.  首条指令建议使用：
+后端（Python 3.12 + uv，需 PostgreSQL 可达）：
 
-``` text
-请先完整阅读 CLAUDE.md、README.md 和 docs/ 下全部规格文档。
-检查当前仓库、Git 状态和运行环境。
-不要立即生成全部代码。先给出阶段化实施计划、依赖关系、风险清单、
-目录结构建议和每阶段验收方式，并创建/更新 tasks/IMPLEMENTATION_STATUS.md。
-计划经确认后，从阶段 0 和阶段 1 开始实施。
-严格遵守冻结架构和验收标准；如需改变冻结决策，先说明原因并等待确认。
-```
-
-5.  后续按 `tasks/DEVELOPMENT_PLAN.md` 分阶段下达任务。
-
-## 开发原则
-
-规格是目标，不代表性能已经实现。吞吐量、10GB
-文件处理和查询延迟必须通过固定环境压测验证，不得仅凭代码推断达标。
-
-## 本地开发环境
-
-### 后端（backend/）
-
-前置：uv（≥0.10）、Python 3.12。
-
-``` bash
+```bash
 cd backend
-uv sync --default-index https://pypi.org/simple   # 安装依赖到 backend/.venv
-uv run pytest                                     # 单元测试
-uv run uvicorn app.main:app --port 8000           # 启动 API（文档 /docs）
-uv run alembic upgrade head                       # 数据库迁移（需 PostgreSQL）
-uv run python -m app.cli check                    # 各依赖服务可达性检查
+uv sync --default-index https://pypi.org/simple
+uv run pytest            # 167 个测试（含真 PG 集成）
+uv run uvicorn app.main:app --port 8000
+uv run python -m app.cli bootstrap-admin   # 首次初始化管理员
 ```
 
-### 前端（frontend/）
+前端（Node 22）：
 
-前置：Node 22。
-
-``` bash
+```bash
 cd frontend
-npm install
-npm run dev          # http://localhost:5173，/api 代理到 localhost:8000
-npm run test         # Vitest 单元测试
-npm run build        # vue-tsc 类型检查 + 产物构建
+npm ci
+npm run dev              # http://localhost:5173（/api 代理到 8000）
+npm run test             # vitest
+npm run build            # 类型检查 + 产物
 ```
 
-### 基础设施（Docker Compose）
+完整容器部署（单台 Linux）见 `docs/OPERATIONS.md`；日常使用见 `docs/USER_GUIDE.md`。
 
-``` bash
-cp .env.example .env
-docker compose --env-file .env -f deploy/docker-compose.yml up -d
+## 测试与质量
+
+```bash
+cd backend && uv run ruff check app tools && uv run mypy && uv run pytest
+cd frontend && npm run lint && npm run typecheck && npm run test && npm run build
 ```
 
-> 决策 D1-C（2026-12-02）：当前开发机暂无 Docker，容器编排与镜像文件已交付但
-> **尚未实机验证**；首次验证待容器环境可用，可触发 CI 的 `integration` job
-> 或按上述命令执行。
+CI：GitHub Actions（`.github/workflows/ci.yml`）——backend（真 PG service 容器集成测试）/frontend/integration（compose 全栈 + 迁移 + readiness + 运行时冒烟，手动触发）。
 
-### 依赖锁定与缓存约定
+## 文档索引
 
-- 版本锁定：`backend/uv.lock`、`frontend/package-lock.json`；版本选型依据见
-  `docs/adr/ADR-0001`。
-- Python 包索引：本项目显式使用官方 PyPI（`--default-index`）；如需内网
-  镜像，请用命令行参数覆盖而不是修改 `pyproject.toml`。
-- 依赖缓存：uv/npm 缓存统一放 `F:\dev-cache\`（`UV_CACHE_DIR` 环境变量、
-  npm cache 配置），不占用系统盘。
+| 文档 | 内容 |
+| --- | --- |
+| `docs/PRODUCT_SPEC.md` | 产品需求与冻结范围 |
+| `docs/ARCHITECTURE.md` | 技术架构与导入流水线 |
+| `docs/DATA_MODEL.md` | 数据模型与存储设计 |
+| `docs/API_AI_SPEC.md` | API 与 AI Provider/脱敏/证据约束 |
+| `docs/SECURITY_DEPLOYMENT.md` | 安全基线与部署要求 |
+| `docs/ACCEPTANCE.md` | 验收标准 |
+| `docs/SECURITY_TEST_REPORT.md` | 安全测试映射与边界声明 |
+| `docs/OPERATIONS.md` / `docs/USER_GUIDE.md` | 运维手册 / 用户手册 |
+| `docs/adr/` | 架构决策记录（版本锁定/存储幂等/认证方案） |
+| `tasks/IMPLEMENTATION_STATUS.md` | 实施状态与发布门槛对照 |

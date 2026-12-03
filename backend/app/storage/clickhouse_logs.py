@@ -6,11 +6,8 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from app.core.errors import AppError, ErrorCode
-from app.db.circuit_breaker import CircuitBreaker
+from app.db.clickhouse import ch_breaker  # 共享熔断器（与 health/sink 同一实例）
 from app.search.query import Cursor, ParsedQuery, build_ch_where
-
-# CH 不可用时熔断：首失败后冷却期内即时 503，避免每请求 8s 连接超时
-ch_breaker = CircuitBreaker(cooldown_seconds=30.0)
 
 
 def _guarded_client() -> Any:

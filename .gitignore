@@ -15,6 +15,7 @@ dist/
 coverage/
 playwright-report/
 test-results/
+e2e-out/
 
 # 环境与本地数据（生产配置不入库）
 .env

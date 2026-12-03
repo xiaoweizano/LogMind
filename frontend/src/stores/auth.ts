@@ -35,7 +35,9 @@ export const useAuthStore = defineStore("auth", () => {
   }
 
   async function logout(): Promise<void> {
+    console.log("[dbg] store.logout begin");
     await authApi.logout();
+    console.log("[dbg] store.logout api ok");
     user.value = null;
     loaded.value = true;
     currentProjectId.value = null;

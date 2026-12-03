@@ -5,7 +5,21 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from app.core.errors import AppError, ErrorCode
+from app.db.circuit_breaker import CircuitBreaker
 from app.search.query import Cursor, ParsedQuery, build_ch_where
+
+# CH 不可用时熔断：首失败后冷却期内即时 503，避免每请求 8s 连接超时
+ch_breaker = CircuitBreaker(cooldown_seconds=30.0)
+
+
+def _guarded_client() -> Any:
+    if not ch_breaker.allow():
+        raise AppError(
+            ErrorCode.DEPENDENCY_UNAVAILABLE,
+            "ClickHouse 暂不可用（熔断中），请稍后重试",
+        )
+    return None
 
 SEARCH_COLUMNS = [
     "event_id", "event_time", "level", "service", "host", "logger",
@@ -74,6 +88,7 @@ class ClickHouseLogStore:
         return self._client
 
     def search(self, params: SearchParams) -> SearchResult:
+        _guarded_client()
         where, bind = build_ch_where(
             project_id=params.project_id,
             time_start=params.time_start,
@@ -86,11 +101,18 @@ class ClickHouseLogStore:
             f"SELECT {', '.join(SEARCH_COLUMNS)} FROM events FINAL WHERE {where} "
             f"ORDER BY (event_time, event_id) DESC LIMIT {int(params.limit)}"
         )
-        result = self._ensure_client().query(
-            query,
-            parameters=bind,
-            settings={"max_execution_time": 15},
-        )
+        try:
+            result = self._ensure_client().query(
+                query,
+                parameters=bind,
+                settings={"max_execution_time": 15},
+            )
+            ch_breaker.record_success()
+        except AppError:
+            raise
+        except Exception as exc:
+            ch_breaker.record_failure()
+            raise exc
         rows = [dict(zip(SEARCH_COLUMNS, row, strict=True)) for row in result.result_rows]
         next_cursor = None
         if len(rows) == params.limit:
@@ -134,6 +156,11 @@ class ClickHouseLogStore:
     def report_snapshot(
         self, project_id: str, time_start: Any, time_end: Any
     ) -> dict[str, Any]:
+        if not ch_breaker.allow():
+            raise AppError(
+                ErrorCode.DEPENDENCY_UNAVAILABLE,
+                "ClickHouse 暂不可用（熔断中），请稍后重试",
+            )
         client = self._ensure_client()
         base_where = (
             "project_id = {p:String} AND event_time >= {s:DateTime64(3)} "
@@ -144,17 +171,27 @@ class ClickHouseLogStore:
             "s": time_start.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
             "e": time_end.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
         }
-        levels_result = client.query(
-            f"SELECT level, count() FROM events FINAL WHERE {base_where} GROUP BY level",
-            parameters=bind,
-        )
+        try:
+            levels_result = client.query(
+                f"SELECT level, count() FROM events FINAL WHERE {base_where} GROUP BY level",
+                parameters=bind,
+            )
+            ch_breaker.record_success()
+        except Exception as exc:
+            ch_breaker.record_failure()
+            raise exc
         totals = {str(row[0]).upper(): int(row[1]) for row in levels_result.result_rows}
         total = sum(totals.values())
-        trend_result = client.query(
-            f"SELECT toStartOfHour(event_time) AS bucket, count() FROM events FINAL "
-            f"WHERE {base_where} GROUP BY bucket ORDER BY bucket",
-            parameters=bind,
-        )
+        try:
+            trend_result = client.query(
+                f"SELECT toStartOfHour(event_time) AS bucket, count() FROM events FINAL "
+                f"WHERE {base_where} GROUP BY bucket ORDER BY bucket",
+                parameters=bind,
+            )
+            ch_breaker.record_success()
+        except Exception as exc:
+            ch_breaker.record_failure()
+            raise exc
         trend = [
             {"bucket": row[0].isoformat() if hasattr(row[0], "isoformat") else str(row[0]),
              "count": int(row[1])}

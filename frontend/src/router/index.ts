@@ -1,15 +1,16 @@
 import { createRouter, createWebHistory } from "vue-router";
-import AdminUsersView from "@/views/AdminUsersView.vue";
-import AiView from "@/views/AiView.vue";
-import AnomaliesView from "@/views/AnomaliesView.vue";
-import FilesView from "@/views/FilesView.vue";
-import HomeView from "@/views/HomeView.vue";
-import LoginView from "@/views/LoginView.vue";
-import LogsExplorerView from "@/views/LogsExplorerView.vue";
-import ProjectMembersView from "@/views/ProjectMembersView.vue";
-import ReportsView from "@/views/ReportsView.vue";
-import TaskDetailView from "@/views/TaskDetailView.vue";
 import { useAuthStore } from "@/stores/auth";
+// 视图懒加载：每个路由独立 chunk，首屏（登录页）最小化
+const AdminUsersView = () => import("@/views/AdminUsersView.vue");
+const AiView = () => import("@/views/AiView.vue");
+const AnomaliesView = () => import("@/views/AnomaliesView.vue");
+const FilesView = () => import("@/views/FilesView.vue");
+const HomeView = () => import("@/views/HomeView.vue");
+const LoginView = () => import("@/views/LoginView.vue");
+const LogsExplorerView = () => import("@/views/LogsExplorerView.vue");
+const ProjectMembersView = () => import("@/views/ProjectMembersView.vue");
+const ReportsView = () => import("@/views/ReportsView.vue");
+const TaskDetailView = () => import("@/views/TaskDetailView.vue");
 
 const router = createRouter({
   history: createWebHistory(),

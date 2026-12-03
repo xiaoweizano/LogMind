@@ -103,6 +103,7 @@ def logout(
     db: DbSession,
     user: CurrentUser,
 ) -> None:
+    print("DEBUG logout entered, user=", user.email)
     token = request.cookies.get(security.SESSION_COOKIE)
     if token:
         write_audit(

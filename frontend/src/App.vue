@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ElButton, ElSelect, ElOption } from "element-plus";
+import { ElButton, ElMessage, ElOption, ElSelect } from "element-plus";
 import { computed } from "vue";
 import { useRouter } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
@@ -29,8 +29,12 @@ function onProjectChange(projectId: string): void {
 }
 
 async function onLogout(): Promise<void> {
-  await auth.logout();
-  await router.push({ name: "login" });
+  try {
+    await auth.logout();
+    await router.push({ name: "login" });
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : "登出失败，请重试");
+  }
 }
 </script>
 

@@ -1,0 +1,16 @@
+
+> logmind-frontend@0.1.0 dev
+> vite
+
+[31merror when starting dev server:
+Error: Found another Vite dev process for this project at http://localhost:5173/ (PID 166396).
+Pass --bypass-lock to bypass this check.
+    at scanCommandLocks (file:///F:/Log/frontend/node_modules/vite/dist/node/cli.js:741:9)
+    at async Object.publish (file:///F:/Log/frontend/node_modules/vite/dist/node/cli.js:808:4)
+    at async BasicMinimalPluginContext.configureServer (file:///F:/Log/frontend/node_modules/vite/dist/node/cli.js:852:3)
+    at async applyMiddlewares (file:///F:/Log/frontend/node_modules/vite/dist/node/chunks/node.js:26096:84)
+    at async _createServer (file:///F:/Log/frontend/node_modules/vite/dist/node/chunks/node.js:26008:3)
+    at async CAC.<anonymous> (file:///F:/Log/frontend/node_modules/vite/dist/node/cli.js:962:18) {
+  plugin: 'vite:command-lock',
+  hook: 'configureServer'
+}[39m

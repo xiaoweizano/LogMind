@@ -71,5 +71,9 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   if (!resp.ok) {
     throw await parseErrorResponse(resp);
   }
+  if (resp.status === 204) {
+    // 204 无 body（logout 等），json() 会抛错
+    return undefined as T;
+  }
   return (await resp.json()) as T;
 }

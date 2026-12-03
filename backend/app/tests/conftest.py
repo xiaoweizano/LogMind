@@ -24,7 +24,7 @@ def _clear_storages() -> None:
     postgres.get_engine.cache_clear()
     postgres.get_session_factory.cache_clear()
     redis_client.get_redis.cache_clear()
-    clickhouse.get_clickhouse_client.cache_clear()
+    clickhouse._build_clickhouse_client.cache_clear()
     opensearch.get_opensearch_client.cache_clear()
 
 

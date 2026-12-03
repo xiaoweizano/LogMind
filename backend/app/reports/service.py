@@ -113,7 +113,9 @@ def load_snapshot_file(path: Path) -> dict[str, Any]:
 
 
 def safe_join(base: Path, relative: str) -> Path:
+    """防路径穿越：resolved 必须仍位于 base 之内（is_relative_to 前缀检查，
+    平台语义一致，比 resolve().parents 判断更可靠——CI Linux 实测抓到过）。"""
     resolved = (base / relative).resolve()
-    if base.resolve() not in resolved.parents and resolved != base.resolve():
+    if not resolved.is_relative_to(base.resolve()):
         raise AppError(ErrorCode.RESOURCE_NOT_FOUND, "Requested resource was not found")
     return resolved

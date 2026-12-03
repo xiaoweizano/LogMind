@@ -21,6 +21,8 @@ e2e-out/
 .env
 .env.local
 .data*/
+.data-*
+**/.data-*/
 
 # IDE / OS
 .idea/

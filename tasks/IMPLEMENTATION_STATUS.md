@@ -83,6 +83,19 @@ test_query；报告下载权限=test_reports。
 4.  Playwright E2E（登录/导入/检索/异常/AI/报告全流程）。
 5.  CI 实际执行（workflow 已交付，待仓库托管平台确定）。
 
+## 加固补丁（2026-12-03，commit 8eba043）
+
+-   **SSRF 防护落地**（此前列为未实现项）：Provider URL 注册与调用双重校验
+    （协议/端口/凭据/解析 IP 私网段拒绝；本地 Provider 走 allowlist；
+    follow_redirects=False），ADR-0001 兼容性验证点同步更新。
+-   Reconciliation 任务落地（ARCHITECTURE §5.1 要求）：os_skipped 批次自动补偿，
+    scheduler 周期执行，测试覆盖成功/仍失败两路径。
+-   保留策略落地（DATA_MODEL §3）：audit/report 清理真 PG 测试，
+    events 分区 DROP 构建器 dry-run 测试，scheduler 周期执行。
+-   登录 IP 维度限速补充（叠加用户级锁定）。
+-   目录采集批内多行堆栈合并（跨批续接仍列 V1.1）。
+-   回归：pytest 164 passed。
+
 ## 已知风险与重要发现
 
 -   规格风险（继承）：跨库无事务（ADR-0003 幂等方案）、多行歧义、单机内存、

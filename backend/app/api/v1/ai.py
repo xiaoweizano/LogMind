@@ -107,6 +107,13 @@ def upsert_provider(
     provider.is_local = int(payload.provider_type == ProviderTypeEnum.OLLAMA)
     if payload.api_key:
         provider.api_key_encrypted = encrypt_api_key(payload.api_key)
+    # SSRF 防护（API_AI_SPEC.md §4）：注册时校验 endpoint
+    from app.ai.ssrf import validate_provider_base_url
+
+    validate_provider_base_url(
+        provider.base_url,
+        is_local=bool(provider.is_local),
+    )
     write_audit(
         db,
         action="ai_provider.updated",
@@ -335,7 +342,9 @@ def get_analysis_usage(analysis_id: UUID, db: DbSession, user: CurrentUser) -> d
     return {
         "token_input": analysis.token_input,
         "token_output": analysis.token_output,
-        "estimated_cost": float(analysis.estimated_cost) if analysis.estimated_cost is not None else None,
+        "estimated_cost": (
+            float(analysis.estimated_cost) if analysis.estimated_cost is not None else None
+        ),
         "provider": analysis.provider,
         "model": analysis.model,
     }

@@ -45,7 +45,7 @@ class AnthropicProvider:
         if self._client is None:
             import httpx
 
-            self._client = httpx.AsyncClient(timeout=60)
+            self._client = httpx.AsyncClient(timeout=60, follow_redirects=False)
         return self._client
 
     async def generate(
@@ -90,7 +90,7 @@ class OpenAICompatibleProvider:
         if self._client is None:
             import httpx
 
-            self._client = httpx.AsyncClient(timeout=60)
+            self._client = httpx.AsyncClient(timeout=60, follow_redirects=False)
         return self._client
 
     async def generate(

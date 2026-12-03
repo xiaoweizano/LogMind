@@ -42,6 +42,18 @@ class LogStore(Protocol):
         self, project_id: str, event: dict[str, Any], before: int, after: int
     ) -> list[dict[str, Any]]: ...
 
+    def get_events_by_file_range(
+        self,
+        project_id: str,
+        file_id: str,
+        byte_start: int,
+        byte_end: int,
+        *,
+        limit: int = 10_000,
+    ) -> list[dict[str, Any]]:
+        """按文件字节区间取事件（reconciliation 重索引用）。"""
+        ...
+
     def report_snapshot(
         self, project_id: str, time_start: Any, time_end: Any
     ) -> dict[str, Any]:
@@ -98,6 +110,26 @@ class ClickHouseLogStore:
         if not result.result_rows:
             return None
         return dict(zip(SEARCH_COLUMNS, result.result_rows[0], strict=True))
+
+    def get_events_by_file_range(
+        self,
+        project_id: str,
+        file_id: str,
+        byte_start: int,
+        byte_end: int,
+        *,
+        limit: int = 10_000,
+    ) -> list[dict[str, Any]]:
+        cols = ", ".join(SEARCH_COLUMNS)
+        result = self._ensure_client().query(
+            f"SELECT {cols} FROM events FINAL "
+            "WHERE project_id = {p:String} AND file_id = {f:String} "
+            "AND byte_start >= {s:UInt64} AND byte_end <= {e:UInt64} "
+            "ORDER BY byte_start ASC LIMIT {l:UInt64}",
+            parameters={"p": project_id, "f": file_id,
+                        "s": byte_start, "e": byte_end, "l": limit},
+        )
+        return [dict(zip(SEARCH_COLUMNS, r, strict=True)) for r in result.result_rows]
 
     def report_snapshot(
         self, project_id: str, time_start: Any, time_end: Any

@@ -128,6 +128,9 @@ def build_prompt(bundle: EvidenceBundle, question: str, scope_title: str) -> str
 async def _call_provider(
     provider: AiProviderConfig, messages: list[dict[str, str]]
 ) -> tuple[str, int, int]:
+    from app.ai.ssrf import validate_provider_base_url
+
+    validate_provider_base_url(provider.base_url, is_local=bool(provider.is_local))
     impl = build_provider(
         provider.provider_type,
         decrypt_api_key(provider.api_key_encrypted),

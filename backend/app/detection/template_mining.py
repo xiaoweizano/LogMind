@@ -11,7 +11,10 @@ import re
 from dataclasses import dataclass
 
 _MASK_QUOTES = re.compile(r'"[^"]*"|\'[^\']*\'')
-_MASK_UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+_MASK_UUID = re.compile(
+    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}"
+    r"-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+)
 _MASK_HEX32 = re.compile(r"\b[0-9a-fA-F]{16,64}\b")
 _MASK_IP = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
 _MASK_NUM = re.compile(r"\b\d+\b")

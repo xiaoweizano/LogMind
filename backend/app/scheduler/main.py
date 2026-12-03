@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import time
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from sqlalchemy import select
 
@@ -67,6 +68,39 @@ def sweep_directory_collection() -> int:
     return sweep_directory_sources(sink=ClickHouseEventsSink(), allowlist=allowlist)
 
 
+def sweep_retention() -> dict[str, int]:
+    from app.core.config import get_settings
+    from app.db.postgres import session_scope
+    from app.services.retention.service import run_retention
+
+    settings = get_settings()
+    with session_scope() as db:
+        stats = run_retention(db, settings=settings, reports_root=settings.data_dir / "reports")
+    if any(stats.values()):
+        logger.info("retention purge: %s", stats)
+    return stats
+
+
+def sweep_reconciliation() -> int:
+    """补偿 OpenSearch 降级期间遗漏的批次（CH/OS 任一不可用时自动跳过本轮）。"""
+    from app.db.postgres import session_scope
+    from app.services.reconciliation.service import reconcile_os_skipped
+    from app.storage.opensearch_index import OpenSearchIndexer
+
+    with session_scope() as db:
+        return reconcile_os_skipped(
+            db,
+            store=_log_store(),
+            index_sink=OpenSearchIndexer(),
+        )
+
+
+def _log_store() -> Any:
+    from app.storage.clickhouse_logs import ClickHouseLogStore
+
+    return ClickHouseLogStore()
+
+
 def run_forever(interval_seconds: float = HEARTBEAT_INTERVAL_SECONDS) -> None:
     logger.info("scheduler started")
     while True:
@@ -78,6 +112,14 @@ def run_forever(interval_seconds: float = HEARTBEAT_INTERVAL_SECONDS) -> None:
             sweep_directory_collection()
         except Exception:
             logger.exception("directory collection sweep failed")
+        try:
+            sweep_reconciliation()
+        except Exception:
+            logger.exception("reconciliation sweep failed")
+        try:
+            sweep_retention()
+        except Exception:
+            logger.exception("retention sweep failed")
         time.sleep(interval_seconds)
 
 

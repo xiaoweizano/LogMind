@@ -15,11 +15,26 @@ from app.core.errors import AppError, ErrorCode
 from app.core.permissions import utc_now
 from app.models import AuthSession, User
 from app.models.enums import GlobalRole, UserStatus
+from app.search.query import QueryRateLimiter
 from app.services.audit.service import write_audit
 
 logger = logging.getLogger(__name__)
 
 GENERIC_LOGIN_ERROR = "邮箱或密码错误"
+
+# IP 维度限速（进程内；多实例部署时迁 Redis）。
+_ip_limiter = QueryRateLimiter(per_minute=60)
+
+
+def login_ip_allowed(ip: str | None, per_minute: int) -> bool:
+    if not ip:
+        return True
+    return _ip_limiter.allow(f"login:{ip}")
+
+
+def set_ip_limit_for_test(per_minute: int) -> None:
+    global _ip_limiter
+    _ip_limiter = QueryRateLimiter(per_minute=per_minute)
 
 
 def get_user_by_email(db: Session, email: str) -> User | None:

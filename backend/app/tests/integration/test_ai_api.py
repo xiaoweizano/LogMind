@@ -108,9 +108,9 @@ def _create_provider(client: TestClient) -> str:
         client,
         "/api/v1/admin/ai/providers/00000000-0000-0000-0000-000000000001",
         json={
-            "name": "fake-openai",
-            "provider_type": "openai_compatible",
-            "base_url": "http://fake.local",
+            "name": "fake-local",
+            "provider_type": "ollama",
+            "base_url": "http://localhost:11434",
             "api_key": "sk-fake",
             "model": "fake-model",
             "enabled": True,
@@ -237,10 +237,13 @@ def test_run_requires_confirmation(ai_client: TestClient, admin: dict) -> None:
               "incident_id": None, "confirmed": False},
     )
     assert resp.status_code == 422
-    assert "confirmed" in resp.json()["error"]["message"] or "授权" in resp.json()["error"]["message"]
+    msg = resp.json()["error"]["message"]
+    assert "confirmed" in msg or "授权" in msg
 
 
-def test_non_admin_cannot_manage_providers(ai_client: TestClient, admin: dict, make_user, make_member, make_client) -> None:  # type: ignore[no-untyped-def]
+def test_non_admin_cannot_manage_providers(
+    ai_client: TestClient, admin: dict, make_user, make_member, make_client  # type: ignore[no-untyped-def]
+) -> None:
     me = ai_client.get("/api/v1/auth/me").json()
     project_id = me["memberships"][0]["project_id"]
     make_user("viewer-ai@test.local")

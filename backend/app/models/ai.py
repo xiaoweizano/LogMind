@@ -35,9 +35,10 @@ class AiProviderConfig(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(100), unique=True)
-    provider_type: Mapped[str] = mapped_column(String(32))
+    provider_type: Mapped[str] = mapped_column(String(32))  # noqa: 来源于 ProviderTypeEnum
     base_url: Mapped[str] = mapped_column(String(500), default="")
-    api_key_encrypted: Mapped[str] = mapped_column(Text, default="")  # Fernet 密文；可为空（本地模型）
+    # Fernet 密文；可为空（本地模型不含密钥）
+    api_key_encrypted: Mapped[str] = mapped_column(Text, default="")
     model: Mapped[str] = mapped_column(String(100))
     enabled: Mapped[int] = mapped_column(Integer, default=0)  # 管理员显式启用
     is_local: Mapped[int] = mapped_column(Integer, default=0)  # ollama 等本地端点

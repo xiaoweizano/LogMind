@@ -90,7 +90,11 @@ def analyze_events(
         clusterer.add(event)
 
     # 3) 统计突增（对 ERROR 级事件）
-    error_events = [e for e in events if str(e.get("level", "")).upper() in ("ERROR", "CRITICAL", "FATAL")]
+    error_levels = ("ERROR", "CRITICAL", "FATAL")
+    error_events = [
+        e for e in events
+        if str(e.get("level", "")).upper() in error_levels
+    ]
     spikes = detect_spikes(error_events)
 
     stats = {"rule_groups": 0, "template_groups": 0, "spike_groups": 0, "incidents": 0}
@@ -143,7 +147,7 @@ def analyze_events(
         db.flush()
         return existing
 
-    for rule_id, bucket in rule_hits.items():
+    for _rule_id, bucket in rule_hits.items():
         rule: SimpleRule = bucket["rule"]
         events_in_bucket: list[dict] = bucket["events"]
         event_times = [
@@ -153,7 +157,7 @@ def analyze_events(
         fp_input = f"rule:{rule.rule_id}:{rule.pattern}"
         from app.detection.template_mining import fingerprint as _fp
 
-        group = upsert_group(
+        upsert_group(
             fingerprint=_fp(fp_input),
             title=f"[规则] {rule.name}: {rule.pattern}",
             severity=rule.severity,
@@ -182,7 +186,7 @@ def analyze_events(
             str(e.get("level", "")).upper() in ("ERROR", "CRITICAL", "FATAL")
             for e in interesting
         ) else "medium"
-        group = upsert_group(
+        upsert_group(
             fingerprint=cluster.fingerprint,
             title=cluster.title,
             severity=severity,

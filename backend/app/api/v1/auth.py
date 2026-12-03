@@ -73,6 +73,13 @@ def login(
     db: DbSession,
     settings: SettingsDep,
 ) -> MeResponse:
+    from app.services.auth.service import login_ip_allowed
+
+    ip = client_ip(request)
+    if not login_ip_allowed(ip, settings.login_ip_rate_per_min):
+        from app.core.errors import AppError, ErrorCode
+
+        raise AppError(ErrorCode.RATE_LIMITED, "该来源登录过于频繁，请稍后重试")
     user, token, csrf_cookie = authenticate(
         db,
         email=payload.email,

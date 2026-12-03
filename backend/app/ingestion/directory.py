@@ -22,6 +22,8 @@ from app.ingestion.batching import EventsSink, make_event_id
 from app.ingestion.file_identity import stat_identity
 from app.models import CollectionOffset, DataSource, LogFile
 from app.models.enums import DataSourceType, FileStatus
+from app.normalization.line_splitter import RawLine
+from app.normalization.multiline import MultilineAssembler
 from app.parsers.registry import ParserRegistry
 
 logger = logging.getLogger(__name__)
@@ -179,7 +181,10 @@ class DirectoryCollector:
     def _read_new_lines(
         self, path: Path, offset: int, generation: int, log_file: LogFile
     ) -> tuple[int, int]:
-        """读取 offset 之后的完整行；只推进到最后一个 \\n。"""
+        """读取 offset 之后的完整行；只推进到最后一个换行符。
+
+        同一批读取内的多行堆栈合并为一个事件（跨批次的堆栈续接列为 V1.1）。
+        """
         import time
         from datetime import UTC, datetime
 
@@ -187,39 +192,36 @@ class DirectoryCollector:
         if size <= offset:
             return 0, offset
         emitted = 0
-        consumed_to = offset  # 只推进到最后一条已发出行的行尾（含 \n）
+        consumed_to = offset  # 只推进到最后一条已发出行的行尾（含换行）
         with open(path, "rb") as f:
             f.seek(offset)
             data = f.read()
         last_newline = data.rfind(b"\n")
         if last_newline < 0:
             return 0, offset  # 没有完整行
-        complete = data[: last_newline + 1]  # 含终结符 \n，最后一行可完整发出
+        complete = data[: last_newline + 1]  # 含终结符，最后一行可完整发出
         base = offset
         cursor = 0
         ingest_time = datetime.now(UTC)
         batch_rows: list[dict] = []
         registry = ParserRegistry()
-        while cursor <= len(complete):
-            idx = complete.find(b"\n", cursor)
-            if idx < 0:
-                break
-            raw = complete[cursor:idx]
-            byte_start = base + cursor
-            byte_end = base + idx
-            cursor = idx + 1
-            consumed_to = byte_end + 1
-            text = raw.decode("utf-8", errors="replace").rstrip("\r")
-            if not text.strip():
-                continue
+        assembler = MultilineAssembler()
+
+        def emit_block(block_lines: list[RawLine]) -> None:
+            nonlocal emitted
+            if not block_lines:
+                return
+            b_start = block_lines[0].byte_start
+            b_end = block_lines[-1].byte_end
+            text = "\n".join(line.text for line in block_lines)
+            parsed = registry.parse(text)
             event_id = make_event_id(
                 source_id=str(self._source.id),
                 file_generation=str(generation),
-                byte_start=byte_start,
-                byte_end=byte_end,
+                byte_start=b_start,
+                byte_end=b_end,
                 parser_version="1",
             )
-            parsed = registry.parse(text)
             batch_rows.append(
                 {
                     "event_id": event_id,
@@ -227,10 +229,10 @@ class DirectoryCollector:
                     "source_id": str(self._source.id),
                     "file_id": str(log_file.id),
                     "file_generation": str(generation),
-                    "byte_start": byte_start,
-                    "byte_end": byte_end,
-                    "line_start": 0,
-                    "line_end": 0,
+                    "byte_start": b_start,
+                    "byte_end": b_end,
+                    "line_start": block_lines[0].line_no,
+                    "line_end": block_lines[-1].line_no,
                     "event_time": parsed.event_time or ingest_time,
                     "ingest_time": ingest_time,
                     "level": parsed.level,
@@ -252,9 +254,36 @@ class DirectoryCollector:
                 }
             )
             emitted += 1
+
+        while cursor <= len(complete):
+            idx = complete.find(b"\n", cursor)
+            if idx < 0:
+                break
+            raw = complete[cursor:idx]
+            byte_start = base + cursor
+            byte_end = base + idx
+            cursor = idx + 1
+            consumed_to = byte_end + 1
+            text = raw.decode("utf-8", errors="replace").rstrip("\r")
+            if not text.strip():
+                continue
+            raw_line = RawLine(
+                line_no=0,
+                byte_start=byte_start,
+                byte_end=byte_end,
+                text=text,
+                truncated=False,
+                raw_bytes=raw,
+            )
+            for done in assembler.add(raw_line):
+                emit_block(done.lines)
+
+        for done in assembler.flush():
+            emit_block(done.lines)
         if batch_rows:
             self._sink.write(batch_rows, batch_seq=int(time.time()))
         return emitted, consumed_to
+
 
     def _upsert_state(
         self, file_name: str, generation: int, identity_key: str, offset: int

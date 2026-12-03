@@ -144,7 +144,9 @@ def test_openai_compat_provider_ollama_base_url() -> None:
             "usage": {"prompt_tokens": 10, "completion_tokens": 5},
         })
 
-    provider = OpenAICompatibleProvider(base_url="http://localhost:11434", client=_mock_client(handler))
+    provider = OpenAICompatibleProvider(
+        base_url="http://localhost:11434", client=_mock_client(handler)
+    )
     import asyncio
 
     resp = asyncio.run(provider.generate(
@@ -188,3 +190,92 @@ def test_cloud_gate_project_policy_off() -> None:
     with pytest.raises(AppError) as exc:
         check_cloud_allowed(provider=provider, project=project, settings=settings)
     assert "显式开启" in exc.value.message
+
+
+# ---- SSRF 防护（API_AI_SPEC.md §4，resolver 注入不触网） ----
+
+from app.ai.ssrf import validate_provider_base_url  # noqa: E402
+
+
+def _resolver(ips: list[str]):  # type: ignore[no-untyped-def]
+    return lambda host: ips
+
+
+def test_ssrf_cloud_https_public_ip_ok() -> None:
+    url = validate_provider_base_url(
+        "https://api.anthropic.com",
+        is_local=False,
+        resolver=_resolver(["93.184.216.34"]),
+    )
+    assert url == "https://api.anthropic.com"
+
+
+def test_ssrf_cloud_private_ip_rejected() -> None:
+    import pytest
+
+    with pytest.raises(AppError):
+        validate_provider_base_url(
+            "https://internal.corp/api",
+            is_local=False,
+            resolver=_resolver(["10.0.0.5"]),
+        )
+
+
+def test_ssrf_cloud_loopback_rejected() -> None:
+    import pytest
+
+    with pytest.raises(AppError):
+        validate_provider_base_url(
+            "https://127.0.0.1:8123",
+            is_local=False,
+            resolver=_resolver(["127.0.0.1"]),
+        )
+
+
+def test_ssrf_cloud_http_rejected() -> None:
+    import pytest
+
+    with pytest.raises(AppError):
+        validate_provider_base_url(
+            "http://api.anthropic.com",
+            is_local=False,
+            resolver=_resolver(["93.184.216.34"]),
+        )
+
+
+def test_ssrf_cloud_bad_port_rejected() -> None:
+    import pytest
+
+    with pytest.raises(AppError):
+        validate_provider_base_url(
+            "https://api.anthropic.com:8080",
+            is_local=False,
+            resolver=_resolver(["93.184.216.34"]),
+        )
+
+
+def test_ssrf_local_allowlisted_ok_and_nonlisted_rejected() -> None:
+    url = validate_provider_base_url(
+        "http://localhost:11434",
+        is_local=True,
+    )
+    assert "localhost" in url
+    import pytest
+
+    with pytest.raises(AppError):
+        validate_provider_base_url(
+            "http://evil.example:11434",
+            is_local=True,
+            resolver=_resolver(["1.2.3.4"]),
+        )
+
+
+def test_ssrf_credentials_in_url_rejected() -> None:
+    import pytest
+
+    with pytest.raises(AppError):
+        validate_provider_base_url(
+            "https://user:pass@api.anthropic.com",
+            is_local=False,
+            resolver=_resolver(["93.184.216.34"]),
+        )

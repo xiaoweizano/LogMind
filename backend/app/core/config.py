@@ -85,6 +85,14 @@ class Settings(BaseSettings):
     # AI（Phase 8）：云端外发全局开关，默认关闭（SECURITY_DEPLOYMENT.md §1）
     ai_cloud_enabled: bool = False
 
+    # 保留策略（DATA_MODEL.md §3；0 = 不启用）
+    audit_retention_days: int = 365
+    report_retention_days: int = 0
+    event_retention_days: int = 0
+
+    # 登录 IP 维度限速（次/分钟/IP）
+    login_ip_rate_per_min: int = 60
+
     @property
     def database_url(self) -> str:
         return (

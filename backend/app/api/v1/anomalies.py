@@ -167,7 +167,9 @@ def list_incidents(
         .offset(offset_n)
     )
     incidents = db.execute(stmt).scalars().all()
-    return Page(items=[_incident_out(i) for i in incidents], total=total, limit=limit_n, offset=offset_n)
+    return Page(
+        items=[_incident_out(i) for i in incidents], total=total, limit=limit_n, offset=offset_n
+    )
 
 
 def _incident_or_404(
@@ -186,7 +188,9 @@ def get_incident(incident_id: UUID, db: DbSession, user: CurrentUser) -> Inciden
 
 
 @router.get("/incidents/{incident_id}/events", response_model=list[IncidentEventOut])
-def get_incident_events(incident_id: UUID, db: DbSession, user: CurrentUser) -> list[IncidentEventOut]:
+def get_incident_events(
+    incident_id: UUID, db: DbSession, user: CurrentUser
+) -> list[IncidentEventOut]:
     incident = _incident_or_404(db, user, incident_id)
     rows = db.execute(
         select(IncidentEvent).where(IncidentEvent.incident_id == incident.id)

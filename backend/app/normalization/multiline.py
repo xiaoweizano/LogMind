@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Any
 
 from app.normalization.event import PARSER_VERSION
 from app.normalization.line_splitter import RawLine
@@ -111,3 +112,31 @@ class MultilineAssembler:
     @property
     def version(self) -> str:
         return self._version
+
+    def snapshot_open(self) -> list[dict[str, Any]]:
+        """导出未闭合事件的行（跨批次采集续接用）。"""
+        return [
+            {
+                "line_no": line.line_no,
+                "byte_start": line.byte_start,
+                "byte_end": line.byte_end,
+                "text": line.text,
+                "truncated": line.truncated,
+            }
+            for line in self._current
+        ]
+
+    def restore_open(self, rows: list[dict[str, Any]]) -> None:
+        """恢复上一批次遗留的未闭合事件行（续接堆栈）。"""
+        self._current = [
+            RawLine(
+                line_no=int(str(r["line_no"])),
+                byte_start=int(str(r["byte_start"])),
+                byte_end=int(str(r["byte_end"])),
+                text=str(r["text"]),
+                truncated=bool(r.get("truncated", False)),
+                raw_bytes=b"",
+            )
+            for r in rows
+        ]
+        self._truncated = any(line.truncated for line in self._current)

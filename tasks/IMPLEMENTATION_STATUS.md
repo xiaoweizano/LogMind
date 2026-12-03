@@ -7,7 +7,7 @@
 -   当前阶段：Phase 11 --- 安全、压测、部署与发布（本地可交付项完成；性能专项与
     容器实机验收按决策 D1-C 延后）
 -   总体状态：In Progress（代码全部阶段完成；RC 门槛对照见 §发布门槛对照）
--   最近更新：2026-12-03
+-   最近更新：2026-12-03（开发补完轮次）
 -   当前 Git commit：见 `git log`（Phase 0~11 各阶段独立提交）
 
 ## 测试基础设施
@@ -83,7 +83,30 @@ test_query；报告下载权限=test_reports。
 4.  Playwright E2E（登录/导入/检索/异常/AI/报告全流程）。
 5.  CI 实际执行（workflow 已交付，待仓库托管平台确定）。
 
-## 加固补丁（2026-12-03，commit 8eba043）
+## 开发补完（2026-12-03，规格缺口 + V1.1 候选）
+
+**规格缺口补齐（A 系列，9 项）**
+- 检测规则 CRUD API：全局规则=SystemAdmin、项目级=ProjectAdmin；pattern/severity 变更
+  version+1（检测结果的规则版本可追溯）；同名 409；增删改全审计
+- 数据源 GET/PATCH/DELETE + `/watch/start|stop` 采集启停；删除时有日志文件 → 409
+  （原始证据不可隐式删除），空源可删并级联清理 offsets/上传会话
+- 系统设置只读快照 API `/admin/settings`（环境变量为唯一事实来源，12-factor）
+- 解析器人工覆盖（`forced_parser` 绕过自动识别，不适用时回落）+ CSV 表头自动识别
+- 前端：用户下拉菜单（修改密码/退出登录）+ 修改密码对话框（改密后全会话失效重登）、
+  独立任务列表页 `/tasks`、异常组样本事件下钻对话框
+
+**V1.1 候选实现**
+- Phase 9 压缩归档采集：轮转归档（*.log.N.gz / .zip / .tar.gz）整体解压一次消费，
+  复用压弹/成员数/压缩比防护；重扫不重复
+- 跨批堆栈续接原语：`MultilineAssembler.snapshot_open/restore_open` +
+  `collection_pending_blocks` 表（迁移 0009）。**语义决策（诚实记录）**：单批到
+  EOF 无法区分"完整单行"与"堆栈开头"，默认 EOF 即 flush 防事件永久悬挂；
+  续接原语供"已知持续写入"的显式场景叠加
+- AI 追问上下文窗口：仅保留最近 6 轮、单条截断 2k 字符、结果摘要 6k、脱敏映射不外发
+
+**回归**：pytest 186 passed（+19）；ruff/mypy 全绿；前端 vitest 19、eslint/vue-tsc/build 全绿。
+
+## 加固补丁（2026-12-03，commit）
 
 -   **SSRF 防护落地**（此前列为未实现项）：Provider URL 注册与调用双重校验
     （协议/端口/凭据/解析 IP 私网段拒绝；本地 Provider 走 allowlist；

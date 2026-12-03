@@ -224,3 +224,74 @@ def test_allowlist_api_and_source_creation(client: TestClient, admin: dict, tmp_
     audit = client.get("/api/v1/audit-logs", params={"action": "scan_allowlist"}).json()
     assert audit["total"] >= 1
     del source_id
+
+
+def test_archive_rotation_collected_once(
+    client: TestClient, admin: dict, tmp_path  # type: ignore[no-untyped-def]
+) -> None:
+    """轮转压缩归档（app.log.1.gz）：整体消费一次，重扫不重复。"""
+    import gzip
+
+    from sqlalchemy import select
+
+    from app.models import User
+
+    me = client.get("/api/v1/auth/me").json()
+    project_id = me["memberships"][0]["project_id"]
+    root = tmp_path / "archive-logs"
+    root.mkdir()
+    # 当前活动日志 + 已轮转压缩归档
+    (root / "app.log").write_text("2026-12-03 10:00:00 INFO active\n", encoding="utf-8")
+    with gzip.open(root / "app.log.1.gz", "wb") as gz:
+        gz.write(b"2026-12-03 09:00:00 ERROR archived one\n"
+                 b"2026-12-03 09:01:00 INFO archived two\n")
+
+    sink = RecordingSink()
+    with session_scope() as db:
+        user = db.execute(select(User).where(User.email == "admin@test.local")).scalar_one()
+        collector, source = _collector(db, project_id, user.id, root, sink)
+        results = collector.collect()
+
+    by_name = {r.file_name: r for r in results}
+    assert "app.log.1.gz" in by_name
+    archive_result = by_name["app.log.1.gz"]
+    assert archive_result.events_emitted == 2
+    archived_rows = [r for r in sink.rows if r["attributes"].get("archive") == "app.log.1.gz"]
+    assert len(archived_rows) == 2
+    assert any(r["level"] == "ERROR" for r in archived_rows)
+
+    # 重扫：归档不可变 → 不再重复产出
+    sink2 = RecordingSink()
+    with session_scope() as db:
+        user = db.execute(select(User).where(User.email == "admin@test.local")).scalar_one()
+        collector, _ = _collector(db, project_id, user.id, root, sink2, source.id)
+        results2 = collector.collect()
+    r2 = {r.file_name: r for r in results2}["app.log.1.gz"]
+    assert r2.events_emitted == 0
+    assert not [r for r in sink2.rows if r["attributes"].get("archive")]
+
+
+def test_archive_zip_bomb_guard(
+    client: TestClient, admin: dict, tmp_path  # type: ignore[no-untyped-def]
+) -> None:
+    """归档采集复用压弹防护：压缩比超限的归档不产生事件。"""
+    import zipfile
+
+    from sqlalchemy import select
+
+    from app.models import User
+
+    me = client.get("/api/v1/auth/me").json()
+    project_id = me["memberships"][0]["project_id"]
+    root = tmp_path / "bomb-logs"
+    root.mkdir()
+    bomb = root / "app.log.bomb.zip"
+    with zipfile.ZipFile(bomb, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("huge.log", b"0" * (4 * 1024 * 1024))
+
+    sink = RecordingSink()
+    with session_scope() as db:
+        user = db.execute(select(User).where(User.email == "admin@test.local")).scalar_one()
+        collector, _ = _collector(db, project_id, user.id, root, sink)
+        collector.collect()
+    assert sink.rows == []  # 被拒绝，未产生事件

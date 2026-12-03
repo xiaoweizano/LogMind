@@ -279,3 +279,57 @@ def test_ssrf_credentials_in_url_rejected() -> None:
             is_local=False,
             resolver=_resolver(["93.184.216.34"]),
         )
+
+
+# ---- 追问上下文窗口（V1.1） ----
+
+
+def _fake_analysis(chat_turns: list[dict]) -> object:  # type: ignore[no-untyped-def]
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        result_json={"summary": "根因：连接池耗尽", "redaction_mapping": {"x": "y"}},
+        chat_json=chat_turns,
+    )
+
+
+def test_followup_includes_recent_history_only() -> None:
+    from app.ai.orchestrator import MAX_FOLLOWUP_HISTORY_TURNS, build_followup_messages
+
+    history = [
+        {"question": f"q{i}", "answer": f"a{i}"}
+        for i in range(MAX_FOLLOWUP_HISTORY_TURNS + 4)
+    ]
+    messages = build_followup_messages(_fake_analysis(history), "最新问题")
+    contents = [m["content"] for m in messages]
+    # 最早的几轮被丢弃，最近一轮保留
+    assert "q0" not in contents
+    assert f"q{len(history) - 1}" in contents
+    # 新问题总在最后，且不被历史挤掉
+    assert messages[-1] == {"role": "user", "content": "最新问题"}
+    # 系统消息 + 结果摘要在前
+    assert messages[0]["role"] == "system"
+    assert "之前的分析结果" in messages[1]["content"]
+
+
+def test_followup_result_summary_truncated_and_redaction_mapping_removed() -> None:
+    from types import SimpleNamespace
+
+    from app.ai.orchestrator import MAX_FOLLOWUP_RESULT_CHARS, build_followup_messages
+
+    analysis = SimpleNamespace(
+        result_json={"summary": "s" * (MAX_FOLLOWUP_RESULT_CHARS * 2),
+                     "redaction_mapping": {"SECRET": "x"}},
+        chat_json=[],
+    )
+    messages = build_followup_messages(analysis, "追问")
+    result_msg = messages[1]["content"]
+    assert "SECRET" not in result_msg  # 脱敏映射不外发
+    assert len(result_msg) < MAX_FOLLOWUP_RESULT_CHARS + 50
+
+
+def test_followup_long_question_truncated() -> None:
+    from app.ai.orchestrator import MAX_FOLLOWUP_QUESTION_CHARS, build_followup_messages
+
+    messages = build_followup_messages(_fake_analysis([]), "x" * 10000)
+    assert len(messages[-1]["content"]) == MAX_FOLLOWUP_QUESTION_CHARS

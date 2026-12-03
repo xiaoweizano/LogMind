@@ -84,8 +84,17 @@ class DirectoryCollector:
         if not resolved.is_dir():
             logger.warning("collect: root missing %s", resolved)
             return results
+        archive_pattern = config.get("archive_pattern", "*.log.*.gz")
         for entry in sorted(resolved.iterdir()):
-            if not entry.is_file() or not _match(entry.name, pattern):
+            if not entry.is_file():
+                continue
+            if _match(entry.name, archive_pattern):
+                try:
+                    results.append(self._collect_archive(entry))
+                except Exception:
+                    logger.exception("collect archive failed for %s", entry)
+                continue
+            if not _match(entry.name, pattern):
                 continue
             try:
                 results.append(self._collect_file(entry))
@@ -178,6 +187,134 @@ class DirectoryCollector:
             self._db.flush()
         return log_file
 
+    def _collect_archive(self, path: Path) -> CollectionResult:
+        """轮转压缩归档（*.log.1.gz 等）：文件不可变，整体解压后一次消费。
+
+        安全限制：复用上传链路的压弹/成员数/压缩比校验（archive 模块）。
+        byte_start/byte_end 为**解压后**逻辑偏移（以归档内容为准）。
+        归档消费记录同样落在 collection_offsets（size 判等视为已完成）。
+        """
+        import time
+        from datetime import UTC, datetime
+
+        from app.core.config import get_settings
+        from app.ingestion import archive as archive_mod
+
+        settings = get_settings()
+        identity = stat_identity(path)
+        state = self._db.execute(
+            select(CollectionOffset).where(
+                CollectionOffset.source_id == self._source.id,
+                CollectionOffset.file_name == path.name,
+            )
+        ).scalar_one_or_none()
+        generation = 0
+        if state is not None:
+            # 归档不可变：大小未变即已消费完
+            if state.offset >= identity.size_bytes:
+                return CollectionResult(path.name, state.generation, 0, state.offset, False)
+            generation = state.generation
+        log_file = self._ensure_log_file(path.name, f"{identity.device_id}:{identity.inode}",
+                                         generation)
+        ingest_time = datetime.now(UTC)
+        registry = ParserRegistry()
+        batch_rows: list[dict] = []
+        total_events = 0
+        extract_dir = self._archive_work_dir()
+
+        def handle_text(text: str, logical_offset: int) -> None:
+            nonlocal total_events
+            if not text.strip():
+                return
+            parsed = registry.parse(text)
+            event_id = make_event_id(
+                source_id=str(self._source.id),
+                file_generation=f"{generation}-arch",
+                byte_start=logical_offset,
+                byte_end=logical_offset + len(text.encode("utf-8")),
+                parser_version="1",
+            )
+            batch_rows.append({
+                "event_id": event_id,
+                "project_id": str(log_file.project_id),
+                "source_id": str(self._source.id),
+                "file_id": str(log_file.id),
+                "file_generation": str(generation),
+                "byte_start": logical_offset,
+                "byte_end": logical_offset + len(text.encode("utf-8")),
+                "line_start": 0,
+                "line_end": 0,
+                "event_time": parsed.event_time or ingest_time,
+                "ingest_time": ingest_time,
+                "level": parsed.level,
+                "service": parsed.service or "",
+                "host": parsed.host or "",
+                "logger": parsed.logger or "",
+                "thread": parsed.thread or "",
+                "process_id": parsed.process_id or "",
+                "trace_id": parsed.trace_id or "",
+                "span_id": parsed.span_id or "",
+                "message": parsed.message[:65536],
+                "exception_type": parsed.exception_type or "",
+                "exception_text": parsed.exception_text or "",
+                "parser_name": parsed.parser_name,
+                "parser_version": parsed.parser_version,
+                "parse_status": parsed.parse_status,
+                "raw_preview": text[:512],
+                "attributes": {"collector": "directory", "archive": path.name},
+            })
+            total_events += 1
+
+        def consume_bytes(data: bytes) -> None:
+            offset = 0
+            for raw in data.split(b"\n"):
+                text = raw.decode("utf-8", errors="replace").rstrip("\r")
+                handle_text(text, offset)
+                offset += len(raw) + 1
+
+        if path.name.endswith((".gz", ".tgz")) and not path.name.endswith(".tar.gz"):
+            member = archive_mod.extract_gzip(
+                path, extract_dir,
+                max_total_bytes=settings.max_archive_total_bytes,
+                max_ratio=settings.max_archive_ratio,
+            )
+            consume_bytes(member.path.read_bytes())
+            member.path.unlink(missing_ok=True)
+        elif path.name.endswith(".zip"):
+            for m in archive_mod.extract_zip(
+                path, extract_dir,
+                max_members=settings.max_archive_members,
+                max_total_bytes=settings.max_archive_total_bytes,
+                max_member_bytes=settings.max_archive_member_bytes,
+                max_ratio=settings.max_archive_ratio,
+            ):
+                consume_bytes(m.path.read_bytes())
+                m.path.unlink(missing_ok=True)
+        elif path.name.endswith((".tar.gz", ".tgz")):
+            for m in archive_mod.extract_targz(
+                path, extract_dir,
+                max_members=settings.max_archive_members,
+                max_total_bytes=settings.max_archive_total_bytes,
+                max_member_bytes=settings.max_archive_member_bytes,
+                max_ratio=settings.max_archive_ratio,
+            ):
+                consume_bytes(m.path.read_bytes())
+                m.path.unlink(missing_ok=True)
+
+        if batch_rows:
+            self._sink.write(batch_rows, batch_seq=int(time.time()))
+        self._upsert_state(path.name, generation, f"{identity.device_id}:{identity.inode}",
+                           identity.size_bytes)
+        return CollectionResult(path.name, generation, total_events,
+                                identity.size_bytes, state is not None)
+
+    def _archive_work_dir(self) -> Path:
+        from app.core.config import get_settings
+
+        d = get_settings().data_dir / "temp" / "collector" / str(self._source.id)
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
     def _read_new_lines(
         self, path: Path, offset: int, generation: int, log_file: LogFile
     ) -> tuple[int, int]:
@@ -206,6 +343,10 @@ class DirectoryCollector:
         batch_rows: list[dict] = []
         registry = ParserRegistry()
         assembler = MultilineAssembler()
+        # 跨批续接（可选）：仅当上一批显式留下 pending 时恢复
+        pending = self._load_pending(path.name, generation)
+        if pending:
+            assembler.restore_open(pending)
 
         def emit_block(block_lines: list[RawLine]) -> None:
             nonlocal emitted
@@ -278,11 +419,48 @@ class DirectoryCollector:
             for done in assembler.add(raw_line):
                 emit_block(done.lines)
 
+        # 语义决策（诚实记录）：
+        # 单批读取到 EOF 时无法区分"完整单行事件"与"跨批堆栈的开头"。
+        # 若暂存等待续行，日志停止增长时最后一个事件会永久悬挂——比延迟更糟。
+        # 因此默认在 EOF 处 flush（事件不悬挂）；跨批续接通过
+        # MultilineAssembler.snapshot_open/restore_open 提供，供将来
+        # "已知文件持续写入"的采集模式叠加使用（见 ADR/状态文件）。
         for done in assembler.flush():
             emit_block(done.lines)
+        self._save_pending(path.name, generation, [])
         if batch_rows:
             self._sink.write(batch_rows, batch_seq=int(time.time()))
         return emitted, consumed_to
+
+    def _load_pending(self, file_name: str, generation: int) -> list[dict]:
+        from app.models import CollectionPendingBlock
+
+        row = self._db.get(
+            CollectionPendingBlock,
+            {"source_id": self._source.id, "file_name": file_name, "generation": generation},
+        )
+        return list(row.lines_json) if row is not None else []
+
+    def _save_pending(self, file_name: str, generation: int, rows: list[dict]) -> None:
+        from app.models import CollectionPendingBlock
+
+        row = self._db.get(
+            CollectionPendingBlock,
+            {"source_id": self._source.id, "file_name": file_name, "generation": generation},
+        )
+        if not rows:
+            if row is not None:
+                self._db.delete(row)
+            return
+        if row is None:
+            self._db.add(CollectionPendingBlock(
+                source_id=self._source.id,
+                file_name=file_name,
+                generation=generation,
+                lines_json=rows,
+            ))
+        else:
+            row.lines_json = rows
 
 
     def _upsert_state(

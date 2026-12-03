@@ -242,14 +242,34 @@ def bundle_redaction_version() -> str:
     return REDACTION_POLICY_VERSION
 
 
+MAX_FOLLOWUP_RESULT_CHARS = 6000
+MAX_FOLLOWUP_HISTORY_TURNS = 6  # 保留最近 N 轮问答
+MAX_FOLLOWUP_QUESTION_CHARS = 2000
+
+
 def build_followup_messages(analysis: AiAnalysis, question: str) -> list[dict[str, str]]:
-    """对话式追问：基于已有分析结果构造消息（不重新发送全部证据）。"""
+    """对话式追问：基于已有分析结果构造消息（不重新发送全部证据）。
+
+    上下文预算：分析结果截断至 6k 字符；历史只保留最近 6 轮，
+    且每条回答截断至 2k 字符（最早的先丢，保证问题本身不被挤掉）。
+    """
     result_summary = json.dumps(
         {k: v for k, v in (analysis.result_json or {}).items() if k != "redaction_mapping"},
         ensure_ascii=False,
-    )[:6000]
-    return [
+    )[:MAX_FOLLOWUP_RESULT_CHARS]
+    messages: list[dict[str, str]] = [
         {"role": "system", "content": "你是日志分析助手，基于已有分析结果回答追问。"},
         {"role": "user", "content": f"之前的分析结果：{result_summary}"},
-        {"role": "user", "content": question},
     ]
+    history = list(analysis.chat_json or [])[-MAX_FOLLOWUP_HISTORY_TURNS:]
+    for turn in history:
+        if not isinstance(turn, dict):
+            continue
+        q = str(turn.get("question", ""))[:MAX_FOLLOWUP_QUESTION_CHARS]
+        a = str(turn.get("answer", ""))[:MAX_FOLLOWUP_QUESTION_CHARS]
+        if q:
+            messages.append({"role": "user", "content": q})
+        if a:
+            messages.append({"role": "assistant", "content": a})
+    messages.append({"role": "user", "content": question[:MAX_FOLLOWUP_QUESTION_CHARS]})
+    return messages

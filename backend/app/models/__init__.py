@@ -4,6 +4,7 @@ from app.models.ai import AiAnalysis, AiProviderConfig
 from app.models.audit import AuditLog
 from app.models.base import Base
 from app.models.collection import CollectionOffset, ScanAllowlist
+from app.models.collection_pending import CollectionPendingBlock
 from app.models.detection import (
     AnomalyGroup,
     DetectionRule,
@@ -23,6 +24,7 @@ __all__ = [
     "AuditLog",
     "AuthSession",
     "Base",
+    "CollectionPendingBlock",
     "CollectionOffset",
     "DataSource",
     "DetectionRule",

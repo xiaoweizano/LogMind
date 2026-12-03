@@ -73,7 +73,8 @@ def _clean_tables(pg_engine: Engine) -> None:
                 "TRUNCATE sessions, audit_logs, project_members, projects, users,"
                 " task_batches, task_checkpoints, ingestion_tasks, file_generations,"
                 " log_files, upload_sessions, data_sources, incident_events, incidents,"
-                " anomaly_groups, detection_rules, ai_analyses, ai_provider_configs"
+                " anomaly_groups, detection_rules, ai_analyses, ai_provider_configs,"
+                " collection_pending_blocks"
                 " RESTART IDENTITY CASCADE"
             )
         )

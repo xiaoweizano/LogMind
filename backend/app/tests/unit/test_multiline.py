@@ -86,3 +86,41 @@ def test_custom_start_regex() -> None:
     texts = ["<<EVENT>> first", "\tcontinuation", "<<EVENT>> second"]
     blocks = _collect(MultilineAssembler(start_regex=start), _lines(texts))
     assert len(blocks) == 2
+
+
+def test_snapshot_and_restore_open_block() -> None:
+    """跨批续接原语：导出未闭合块后可在新 assembler 中恢复并继续合并。"""
+    nl = chr(10)
+    head = "2026-12-02 10:00:00.123 ERROR [main] c.app.Svc - boom" + nl
+    first_part = head + "java.lang.IllegalStateException: closed" + nl
+    second_part = "\tat app.Svc.run(Svc.java:9)" + nl
+
+    a1 = MultilineAssembler()
+    raws = [
+        RawLine(line_no=i + 1, byte_start=0, byte_end=0, text=t, truncated=False, raw_bytes=b"")
+        for i, t in enumerate(first_part.rstrip(nl).split(nl))
+    ]
+    out1 = []
+    for r in raws:
+        out1.extend(a1.add(r))
+    assert out1 == []  # 堆栈未结束，无完整块
+    snapshot = a1.snapshot_open()
+    assert len(snapshot) == 2
+    assert "boom" in snapshot[0]["text"]
+
+    a2 = MultilineAssembler()
+    a2.restore_open(snapshot)
+    r2 = RawLine(line_no=3, byte_start=0, byte_end=0, text="\tat app.Svc.run(Svc.java:9)",
+                 truncated=False, raw_bytes=b"")
+    blocks = a2.add(r2)
+    blocks.extend(a2.flush())
+    assert len(blocks) == 1
+    assert blocks[0].line_end == 3
+    assert "boom" in blocks[0].lines[0].text
+    assert "Svc.java" in blocks[0].lines[-1].text
+
+
+def test_restore_empty_is_noop() -> None:
+    a = MultilineAssembler()
+    a.restore_open([])
+    assert a.snapshot_open() == []

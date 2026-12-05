@@ -36,8 +36,11 @@ def list_rules(
     conditions: list[Any] = []
     if project_id is not None:
         if include_global:
+            # 不能用 IN (project_id, NULL)——SQL 三值逻辑下 NULL 永不匹配，
+            # 会静默丢掉全部全局规则（E2E 实测抓到）。必须显式 IS NULL。
             conditions.append(
-                DetectionRule.project_id.in_([project_id, None])
+                (DetectionRule.project_id == project_id)
+                | DetectionRule.project_id.is_(None)
             )
         else:
             conditions.append(DetectionRule.project_id == project_id)

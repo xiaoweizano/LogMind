@@ -116,6 +116,16 @@ function onUserCommand(command: string): void {
         >任务</router-link>
         <router-link
           v-if="auth.currentProjectId"
+          to="/sources"
+          class="header-link"
+        >数据源</router-link>
+        <router-link
+          v-if="auth.currentProjectId"
+          to="/rules"
+          class="header-link"
+        >规则</router-link>
+        <router-link
+          v-if="auth.currentProjectId"
           :to="`/projects/${auth.currentProjectId}/members`"
           class="header-link"
         >

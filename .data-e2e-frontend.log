@@ -1,0 +1,18 @@
+
+> logmind-frontend@0.1.0 dev
+> vite
+
+[2m13:55:48[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m Re-optimizing dependencies because vite config has changed
+
+  [32m[1mVITE[22m v8.4.1[39m  [2mready in [0m[1m1116[22m[2m[0m ms[22m
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5173[22m/[39m
+[2m  [32m➜[39m  [1mNetwork[22m[2m: use [22m[1m--host[22m[2m to expose[22m
+[2m13:55:53[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mdependencies optimized: [33melement-plus/es, element-plus/es/components/base/style/css, element-plus/es/components/container/style/css, element-plus/es/components/header/style/css, element-plus/es/components/main/style/css[32m[39m
+[2m13:55:53[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32moptimized dependencies changed. reloading[39m
+[2m14:07:46[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mdependency optimized: [33melement-plus/es/components/progress/style/css[32m[39m
+[2m14:11:20[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mdependency optimized: [33melement-plus/es/components/alert/style/css[32m[39m
+[2m14:20:11[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/ChangePasswordDialog.vue[22m
+[2m14:20:11[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/App.vue[22m
+[2m14:20:11[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/views/AnomaliesView.vue[22m
+[2m14:20:11[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/views/TasksView.vue[22m

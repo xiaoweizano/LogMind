@@ -59,6 +59,24 @@ test.describe("页面覆盖（异常中心/任务/报告/AI/检索/修改密码�
     ).toBeVisible();
   });
 
+  test("数据源管理页：列表与管理员 allowlist 区块", async ({ page }) => {
+    await login(page);
+    await page.goto("/sources");
+    await expect(page.getByRole("heading", { name: "数据源管理" })).toBeVisible({ timeout: 20_000 });
+    // 系统管理员可见 allowlist 登记区块
+    await expect(page.getByText("允许扫描目录（allowlist）")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "新建目录数据源" })).toBeVisible();
+  });
+
+  test("检测规则页：全局规则渲染与新建入口", async ({ page }) => {
+    await login(page);
+    await page.goto("/rules");
+    await expect(page.getByRole("heading", { name: "检测规则" })).toBeVisible({ timeout: 20_000 });
+    // 迁移种子的全局规则 error-level 应可见（含版本号）
+    await expect(page.getByText("error-level")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "新建规则" })).toBeVisible();
+  });
+
   test("修改密码对话框：两次输入不一致校验（不实际提交）", async ({ page }) => {
     await login(page);
     await page.getByText(/系统管理员|Admin|E2E管理员/).first().hover();

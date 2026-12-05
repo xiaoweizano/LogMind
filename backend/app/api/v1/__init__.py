@@ -10,6 +10,7 @@ from app.api.v1 import (
     detection_rules,
     health,
     logs,
+    metrics,
     projects,
     reports,
     settings_api,
@@ -34,5 +35,6 @@ api_v1_router.include_router(reports.router)
 api_v1_router.include_router(sources.router)
 api_v1_router.include_router(source_detail.router)
 api_v1_router.include_router(settings_api.router)
+api_v1_router.include_router(metrics.router)
 api_v1_router.include_router(audit.router)
 api_v1_router.include_router(health.router)

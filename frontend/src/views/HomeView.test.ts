@@ -11,6 +11,11 @@ vi.mock("@/api/reports", () => ({
   getDashboard: (...args: unknown[]) => reportsApiMock.getDashboard(...args),
 }));
 
+const metricsApiMock = vi.hoisted(() => ({ getSystemMetrics: vi.fn() }));
+const healthApiMock = vi.hoisted(() => ({ getHealth: vi.fn() }));
+vi.mock("@/api/metrics", () => metricsApiMock);
+vi.mock("@/api/health", () => healthApiMock);
+
 import HomeView from "@/views/HomeView.vue";
 
 const dashboardFixture: DashboardData = {
@@ -44,6 +49,10 @@ function mountView() {
 describe("HomeView（工作台）", () => {
   beforeEach(() => {
     reportsApiMock.getDashboard.mockReset();
+    metricsApiMock.getSystemMetrics.mockReset();
+    healthApiMock.getHealth.mockReset();
+    metricsApiMock.getSystemMetrics.mockRejectedValue(new Error("not admin"));
+    healthApiMock.getHealth.mockRejectedValue(new Error("skip"));
   });
 
   it("加载态渲染骨架屏", () => {

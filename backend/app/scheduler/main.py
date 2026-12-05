@@ -68,6 +68,17 @@ def sweep_directory_collection() -> int:
     return sweep_directory_sources(sink=ClickHouseEventsSink(), allowlist=allowlist)
 
 
+def sweep_event_retention() -> int:
+    """CH 可用时删除过期事件分区（event_retention_days>0 才启用）。"""
+    from app.core.config import get_settings
+    from app.services.retention.service import execute_event_retention
+
+    days = get_settings().event_retention_days
+    if days <= 0:
+        return 0
+    return execute_event_retention(retention_days=days)
+
+
 def sweep_retention() -> dict[str, int]:
     from app.core.config import get_settings
     from app.db.postgres import session_scope
@@ -120,6 +131,10 @@ def run_forever(interval_seconds: float = HEARTBEAT_INTERVAL_SECONDS) -> None:
             sweep_retention()
         except Exception:
             logger.exception("retention sweep failed")
+        try:
+            sweep_event_retention()
+        except Exception:
+            logger.exception("event retention sweep failed")
         time.sleep(interval_seconds)
 
 

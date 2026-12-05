@@ -83,6 +83,20 @@ test_query；报告下载权限=test_reports。
 4.  Playwright E2E（登录/导入/检索/异常/AI/报告全流程）。
 5.  CI 实际执行（workflow 已交付，待仓库托管平台确定）。
 
+## 可观测性与保留闭环（2026-12-05）
+
+-   **指标端点 `/api/v1/admin/metrics`**（ARCHITECTURE §8 "必须提供"）：请求计数/
+    错误率/耗时桶（中间件记录，排除健康轮询）、导入任务状态分布、Celery 队列深度、
+    API 进程 RSS/CPU、数据盘占用、近 24h AI 用量；任一依赖不可用时字段标记 error
+    不阻断其余指标。System Admin 专用。
+-   **events 分区保留执行器**（DATA_MODEL §3 闭环）：`DROP PARTITION IF EXISTS`
+    执行器 + scheduler 周期执行（`event_retention_days>0` 启用，CH 不可用时记录
+    日志下一轮重试）。
+-   **Nginx CSP/Permissions-Policy 安全头**（XSS 纵深防御）。
+-   **工作台系统健康卡片**（PRODUCT_SPEC §5.1，仅 System Admin）：组件状态与
+    延迟、RSS、磁盘剩余、队列深度、请求错误率、AI 用量。
+-   测试：pytest 195 passed（+9）；vitest 36；E2E 13。
+
 ## 开发补完（2026-12-03，规格缺口 + V1.1 候选）
 
 **规格缺口补齐（A 系列，9 项）**

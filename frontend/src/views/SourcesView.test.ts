@@ -18,7 +18,6 @@ const sourcesApiMock = vi.hoisted(() => ({
 vi.mock("@/api/sources", () => sourcesApiMock);
 
 import SourcesView from "@/views/SourcesView.vue";
-import { useAuthStore } from "@/stores/auth";
 
 function mountView(isSystemAdmin = false) {
   const wrapper = mount(SourcesView, {
@@ -30,16 +29,22 @@ function mountView(isSystemAdmin = false) {
             auth: {
               currentProjectId: "p-1",
               loaded: true,
-              isSystemAdmin,
-              user: null,
+              user: isSystemAdmin
+                ? {
+                    id: "u-1",
+                    email: "admin@test.local",
+                    display_name: "admin",
+                    global_role: "system_admin",
+                    status: "active",
+                    memberships: [],
+                  }
+                : null,
             },
           },
         }),
       ],
     },
   });
-  const auth = useAuthStore();
-  auth.isSystemAdmin = isSystemAdmin;
   return wrapper;
 }
 

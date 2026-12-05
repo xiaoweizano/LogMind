@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import { ElAlert, ElSkeleton, ElTable, ElTableColumn } from "element-plus";
+import { ElAlert, ElSkeleton, ElTable, ElTableColumn, ElTag } from "element-plus";
 import { onMounted, ref } from "vue";
 import { ApiError } from "@/api/client";
 import { getDashboard } from "@/api/reports";
 import type { DashboardData } from "@/api/reports";
+import { getSystemMetrics } from "@/api/metrics";
+import type { SystemMetrics } from "@/api/metrics";
+import { getHealth } from "@/api/health";
+import type { HealthResponse } from "@/types/api";
 import { useAuthStore } from "@/stores/auth";
 
 const auth = useAuthStore();
@@ -11,7 +15,26 @@ const dashboard = ref<DashboardData | null>(null);
 const loading = ref(true);
 const errorText = ref<string | null>(null);
 
+// 系统健康（仅 System Admin，PRODUCT_SPEC §5.1）
+const health = ref<HealthResponse | null>(null);
+const metrics = ref<SystemMetrics | null>(null);
+
+async function refreshSystem(): Promise<void> {
+  if (!auth.isSystemAdmin) return;
+  try {
+    health.value = await getHealth();
+  } catch {
+    health.value = null;
+  }
+  try {
+    metrics.value = await getSystemMetrics();
+  } catch {
+    metrics.value = null;
+  }
+}
+
 async function refresh(): Promise<void> {
+  void refreshSystem();
   const projectId = auth.currentProjectId;
   if (!projectId) {
     loading.value = false;
@@ -129,6 +152,67 @@ onMounted(() => {
         >窗口内无事件</span>
       </div>
 
+      <template v-if="auth.isSystemAdmin && (health || metrics)">
+        <h3>系统健康（管理员）</h3>
+        <div class="health-cards">
+          <div
+            v-if="health"
+            class="health-card"
+          >
+            <div class="health-title">
+              <el-tag
+                :type="health.status === 'ok' ? 'success' : 'danger'"
+                size="small"
+              >
+                {{ health.status === "ok" ? "全部正常" : "部分降级" }}
+              </el-tag>
+            </div>
+            <ul class="health-list">
+              <li
+                v-for="(component, name) in health.components"
+                :key="name"
+              >
+                {{ name }}：
+                <span :class="component.status === 'ok' ? 'ok' : 'bad'">
+                  {{ component.status === "ok" ? "正常" : "不可用" }}
+                </span>
+                <span
+                  v-if="component.latency_ms !== null"
+                  class="meta"
+                >
+                  （{{ component.latency_ms }}ms）
+                </span>
+              </li>
+            </ul>
+          </div>
+          <div
+            v-if="metrics"
+            class="health-card"
+          >
+            <div class="health-title">
+              资源
+            </div>
+            <ul class="health-list">
+              <li>API 进程 RSS：{{ metrics.process.rss_mb ?? "—" }} MB</li>
+              <li>数据盘剩余：{{ metrics.disk.free_gb ?? "—" }} / {{ metrics.disk.total_gb ?? "—" }} GB</li>
+              <li>
+                队列深度：
+                {{ typeof metrics.celery_queue_depth === "number" ? metrics.celery_queue_depth : "不可用" }}
+              </li>
+              <li>
+                请求：{{ metrics.requests.total }} 次 · 错误率
+                {{ (metrics.requests.error_rate * 100).toFixed(2) }}% · 平均
+                {{ metrics.requests.latency_avg_ms }}ms
+              </li>
+              <li v-if="metrics.ai_24h.analyses !== undefined">
+                近 24h AI：{{ metrics.ai_24h.analyses }} 次 ·
+                {{ (metrics.ai_24h.tokens_input ?? 0) + (metrics.ai_24h.tokens_output ?? 0) }} tokens
+              </li>
+            </ul>
+          </div>
+        </div>
+      </template>
+
       <h3>最近导入任务</h3>
       <el-table
         v-if="dashboard.recent_tasks.length"
@@ -170,6 +254,39 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.health-cards {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.health-card {
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  padding: 12px 16px;
+  min-width: 280px;
+}
+
+.health-title {
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.health-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+}
+
+.health-list li {
+  padding: 2px 0;
+}
+
+.ok { color: var(--el-color-success); }
+.bad { color: var(--el-color-danger); }
+
 .cards {
   display: flex;
   gap: 12px;

@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -36,7 +37,9 @@ def build_event_partition_drops(
     # 从最早合理起点（2024）枚举到 cutoff 前一个月
     year, month = 2024, 1
     while (year, month) < cutoff_month:
-        statements.append(f"ALTER TABLE events DROP PARTITION '{year}{month:02d}'")
+        statements.append(
+            f"ALTER TABLE events DROP PARTITION IF EXISTS '{year}{month:02d}'"
+        )
         month += 1
         if month > 12:
             year, month = year + 1, 1
@@ -87,6 +90,29 @@ def purge_expired_reports(
         db.commit()
         logger.info("purged %s expired reports", deleted)
     return deleted
+
+
+def execute_event_retention(
+    *, retention_days: int, client: Any = None, now: datetime | None = None
+) -> int:
+    """执行过期分区 DROP（需 ClickHouse 可用；分区不存在时 IF EXISTS 静默跳过）。
+
+    返回成功执行的分区数。CH 不可用时异常向上传播由 scheduler 记录。
+    """
+    statements = build_event_partition_drops(retention_days=retention_days, now=now)
+    if not statements:
+        return 0
+    if client is None:
+        from app.db.clickhouse import get_clickhouse_client
+
+        client = get_clickhouse_client()
+    executed = 0
+    for stmt in statements:
+        client.command(stmt)
+        executed += 1
+    if executed:
+        logger.info("dropped %s expired event partitions", executed)
+    return executed
 
 
 def run_retention(db: Session, *, settings: Settings, reports_root: Path) -> dict[str, int]:

@@ -27,3 +27,23 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
             request_id_var.reset(token)
         response.headers["X-Request-ID"] = rid
         return response
+
+
+class MetricsMiddleware(BaseHTTPMiddleware):
+    """请求耗时与状态计数（ARCHITECTURE.md §8）。
+
+    排除健康检查（被编排器高频轮询，会淹没真实指标）。
+    """
+
+    async def dispatch(self, request: Request, call_next):  # type: ignore[no-untyped-def]
+        import time
+
+        from app.core.metrics import request_metrics
+
+        if request.url.path.endswith("/health") or request.url.path.endswith("/health/live"):
+            return await call_next(request)
+        start = time.perf_counter()
+        response = await call_next(request)
+        elapsed_ms = (time.perf_counter() - start) * 1000
+        request_metrics.record(response.status_code, elapsed_ms)
+        return response

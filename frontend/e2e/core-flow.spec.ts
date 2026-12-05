@@ -16,7 +16,7 @@ test.describe("核心流程 E2E（登录 → 用户管理 → 成员 → 上传�
     await page.getByRole("button", { name: "登录" }).click();
     await expect(page).toHaveURL("/");
     await expect(page.getByText("工作台")).toBeVisible();
-    await expect(page.getByRole("button", { name: "退出登录" })).toBeVisible();
+    await expect(page.getByText(/▾/)).toBeVisible();
   });
 
   test("创建普通用户与项目", async ({ page }) => {
@@ -103,9 +103,11 @@ test.describe("核心流程 E2E（登录 → 用户管理 → 成员 → 上传�
 
   test("登出后受保护页面跳转登录", async ({ page }) => {
     await login(page);
-    await page.getByRole("button", { name: "退出登录" }).click();
+    // 退出登录位于用户下拉菜单中
+    await page.getByText(/▾/).click();
+    await page.getByText("退出登录").click();
     // 等 logout API + 路由跳转完成（204 → push /login）
-    await expect(page).toHaveURL(/login/, { timeout: 10_000 });
+    await expect(page).toHaveURL(/login/, { timeout: 20_000 });
     await page.goto("/files");
     // 未登录访问受保护页 → 重定向登录页（带 redirect 参数）
     await expect(page).toHaveURL(/login/, { timeout: 20_000 });
@@ -145,5 +147,5 @@ async function login(page: import("@playwright/test").Page): Promise<void> {
   await page.getByPlaceholder("name@company.com").fill(ADMIN.email);
   await page.locator('input[name="password"]').fill(ADMIN.password);
   await page.getByRole("button", { name: "登录" }).click();
-  await expect(page).toHaveURL("/");
+  await expect(page).toHaveURL("/", { timeout: 20_000 });
 }

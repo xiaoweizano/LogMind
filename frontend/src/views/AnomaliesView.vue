@@ -377,42 +377,42 @@ onMounted(refresh);
       </div>
     </el-dialog>
   
-  <el-dialog
-    v-model="samplesVisible"
-    :title="samplesGroup?.title"
-    width="720"
-  >
-    <p
-      v-if="samplesGroup"
-      class="meta"
+    <el-dialog
+      v-model="samplesVisible"
+      :title="samplesGroup?.title"
+      width="720"
     >
-      检测器 {{ samplesGroup.detector_type }} · 出现 {{ samplesGroup.occurrence_count }} 次 ·
-      采样 {{ sampleEvents.length }}/{{ samplesGroup.sample_event_ids.length }}
-    </p>
-    <div
-      v-if="samplesLoading"
-      class="samples"
-    >
-      加载样本中…
-    </div>
-    <div
-      v-else
-      class="samples"
-    >
-      <div
-        v-for="ev in sampleEvents"
-        :key="ev.event_id"
-        class="sample-row"
+      <p
+        v-if="samplesGroup"
+        class="meta"
       >
-        <span class="sample-time">{{ ev.event_time ? formatTime(ev.event_time) : "—" }}</span>
-        <el-tag size="small">
-          {{ ev.level }}
-        </el-tag>
-        <span class="sample-msg">{{ ev.message }}</span>
+        检测器 {{ samplesGroup.detector_type }} · 出现 {{ samplesGroup.occurrence_count }} 次 ·
+        采样 {{ sampleEvents.length }}/{{ samplesGroup.sample_event_ids.length }}
+      </p>
+      <div
+        v-if="samplesLoading"
+        class="samples"
+      >
+        加载样本中…
       </div>
-    </div>
-  </el-dialog>
-</section>
+      <div
+        v-else
+        class="samples"
+      >
+        <div
+          v-for="ev in sampleEvents"
+          :key="ev.event_id"
+          class="sample-row"
+        >
+          <span class="sample-time">{{ ev.event_time ? formatTime(ev.event_time) : "—" }}</span>
+          <el-tag size="small">
+            {{ ev.level }}
+          </el-tag>
+          <span class="sample-msg">{{ ev.message }}</span>
+        </div>
+      </div>
+    </el-dialog>
+  </section>
 </template>
 
 <style scoped>

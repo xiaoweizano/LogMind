@@ -1,4 +1,6 @@
-# LogMind 开发环境编排（决策 D1-C：容器验证延后，首次实机验证待容器环境可用）
+# LogMind 开发/CI 环境编排。
+# 内存预算按 GitHub Actions runner（7GB）与 8~16GB 开发机设计；
+# 生产（32GB+）资源见 docker-compose.prod.yml。
 # 用法：cp .env.example .env && docker compose --env-file .env -f deploy/docker-compose.yml up -d
 name: logmind
 
@@ -11,6 +13,7 @@ services:
       POSTGRES_DB: logmind
     ports:
       - "5432:5432" # 仅开发暴露；生产端口见 docker-compose.prod.yml
+    mem_limit: 768m
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -21,6 +24,7 @@ services:
 
   redis:
     image: redis:8-alpine
+    mem_limit: 256m
     ports:
       - "6379:6379"
     healthcheck:
@@ -35,6 +39,7 @@ services:
       CLICKHOUSE_DB: logmind
       CLICKHOUSE_USER: default
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
+    mem_limit: 2g
     ulimits:
       nofile: 262144
     ports:
@@ -54,8 +59,8 @@ services:
       # 仅开发：关闭安全插件；生产环境启用 TLS 与认证（见 docker-compose.prod.yml）
       DISABLE_SECURITY_PLUGIN: "true"
       bootstrap.memory_lock: "true"
-      OPENSEARCH_JAVA_OPTS: "-Xms2g -Xmx2g"
-    mem_limit: 4g
+      OPENSEARCH_JAVA_OPTS: "-Xms1g -Xmx1g"
+    mem_limit: 2g
     ulimits:
       memlock: -1
     ports:

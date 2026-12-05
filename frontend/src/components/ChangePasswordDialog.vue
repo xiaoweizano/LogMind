@@ -54,7 +54,11 @@ defineExpose({ open });
 </script>
 
 <template>
-  <el-dialog v-model="visible" title="修改密码" width="420">
+  <el-dialog
+    v-model="visible"
+    title="修改密码"
+    width="420"
+  >
     <el-alert
       v-if="formError"
       type="error"
@@ -72,18 +76,38 @@ defineExpose({ open });
     />
     <el-form label-position="top">
       <el-form-item label="当前密码">
-        <el-input v-model="form.current" type="password" show-password />
+        <el-input
+          v-model="form.current"
+          type="password"
+          show-password
+        />
       </el-form-item>
       <el-form-item label="新密码（至少 10 位）">
-        <el-input v-model="form.next" type="password" show-password />
+        <el-input
+          v-model="form.next"
+          type="password"
+          show-password
+        />
       </el-form-item>
       <el-form-item label="确认新密码">
-        <el-input v-model="form.confirm" type="password" show-password />
+        <el-input
+          v-model="form.confirm"
+          type="password"
+          show-password
+        />
       </el-form-item>
     </el-form>
     <template #footer>
-      <el-button @click="visible = false">取消</el-button>
-      <el-button type="primary" :loading="submitting" @click="submit">修改</el-button>
+      <el-button @click="visible = false">
+        取消
+      </el-button>
+      <el-button
+        type="primary"
+        :loading="submitting"
+        @click="submit"
+      >
+        修改
+      </el-button>
     </template>
   </el-dialog>
 </template>

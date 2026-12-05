@@ -1,0 +1,75 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const ADMIN = { email: "admin@test.local", password: "Admin-pass-1234" };
+
+async function login(page: Page): Promise<void> {
+  await page.goto("/login");
+  await page.getByPlaceholder("name@company.com").fill(ADMIN.email);
+  await page.locator('input[name="password"]').fill(ADMIN.password);
+  await page.getByRole("button", { name: "登录" }).click();
+  await expect(page).toHaveURL("/", { timeout: 20_000 });
+}
+
+test.describe("页面覆盖（异常中心/任务/报告/AI/检索/修改密码）", () => {
+  test("异常中心：双标签与空态渲染", async ({ page }) => {
+    await login(page);
+    await page.goto("/anomalies");
+    await expect(page.getByRole("heading", { name: "异常中心" })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/异常组（\d+）/)).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/问题事件（\d+）/)).toBeVisible({ timeout: 20_000 });
+    await page.getByText(/问题事件（\d+）/).click();
+    await expect(page.getByText("问题关联为启发式推断（时间窗重叠），非确定因果")).toBeVisible({ timeout: 20_000 });
+  });
+
+  test("任务列表页渲染", async ({ page }) => {
+    await login(page);
+    await page.goto("/tasks");
+    await expect(page.getByRole("heading", { name: "导入任务" })).toBeVisible({ timeout: 20_000 });
+    // 等加载结束：表格或空态出现（避免依赖执行顺序）
+    await expect(
+      page.locator(".el-table, .el-alert").first(),
+    ).toBeVisible({ timeout: 20_000 });
+  });
+
+  test("报告中心：生成按钮与格式选择可用", async ({ page }) => {
+    await login(page);
+    await page.goto("/reports");
+    await expect(page.getByRole("heading", { name: "报告中心" })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "生成报告" })).toBeVisible();
+    await expect(page.getByPlaceholder("标题（可选）")).toBeVisible();
+  });
+
+  test("AI 页：云端默认关闭提示", async ({ page }) => {
+    await login(page);
+    await page.goto("/ai");
+    await expect(page.getByRole("heading", { name: "AI 分析" })).toBeVisible({ timeout: 20_000 });
+    await expect(
+      page.getByText("云端 AI 默认关闭。启用前请确认脱敏预览内容；本地 Provider（Ollama）不受云端开关限制。"),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "外发预览" })).toBeVisible();
+  });
+
+  test("检索页渲染（不点击搜索，避免依赖 CH）", async ({ page }) => {
+    await login(page);
+    await page.goto("/search");
+    await expect(page.getByRole("heading", { name: "日志检索" })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "搜索" })).toBeVisible();
+    await expect(
+      page.getByText("支持 level:/service:/host:/logger:/trace_id: 字段过滤、引号短语与自由词"),
+    ).toBeVisible();
+  });
+
+  test("修改密码对话框：两次输入不一致校验（不实际提交）", async ({ page }) => {
+    await login(page);
+    await page.getByText(/系统管理员|Admin|E2E管理员/).first().hover();
+    await page.getByText(/（.*） ▾/).first().click();
+    await page.getByText("修改密码").click();
+    await expect(page.getByText("修改后所有登录会话将失效，需要重新登录")).toBeVisible();
+    const inputs = page.locator(".el-dialog input[type='password']");
+    await inputs.nth(0).fill("whatever-current");
+    await inputs.nth(1).fill("new-password-123");
+    await inputs.nth(2).fill("different-456");
+    await page.getByRole("button", { name: "修改" }).click();
+    await expect(page.getByText("两次输入的新密码不一致")).toBeVisible();
+  });
+});

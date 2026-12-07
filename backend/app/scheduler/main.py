@@ -92,6 +92,18 @@ def sweep_retention() -> dict[str, int]:
     return stats
 
 
+def ensure_search_retention() -> None:
+    """确保 OpenSearch 索引 ISM 保留策略已安装（可用时；幂等）。"""
+    from app.core.config import get_settings
+    from app.storage.opensearch_index import apply_ism_policy
+
+    settings = get_settings()
+    if settings.event_retention_days > 0:
+        # 热态保留期取事件保留期的一半，删除期等于事件保留期
+        hot = max(1, settings.event_retention_days // 2)
+        apply_ism_policy(hot_days=hot, delete_days=settings.event_retention_days)
+
+
 def sweep_reconciliation() -> int:
     """补偿 OpenSearch 降级期间遗漏的批次（CH/OS 任一不可用时自动跳过本轮）。"""
     from app.db.postgres import session_scope
@@ -135,6 +147,10 @@ def run_forever(interval_seconds: float = HEARTBEAT_INTERVAL_SECONDS) -> None:
             sweep_event_retention()
         except Exception:
             logger.exception("event retention sweep failed")
+        try:
+            ensure_search_retention()
+        except Exception:
+            logger.exception("opensearch ISM retention ensure failed")
         time.sleep(interval_seconds)
 
 

@@ -60,10 +60,56 @@ _DOC_COLUMNS = [
 ]
 
 
+ISM_POLICY_ID = "logmind-retention"
+
+# 索引生命周期（DATA_MODEL §1：OpenSearch 必须有生命周期/删除策略）
+# 分温热/删除两态：N 天后转入 read_only（不再写入，但可检索），再保留超额天数后删除。
+ISM_POLICY_BODY: dict[str, Any] = {
+    "policy": {
+        "description": "LogMind 事件索引保留策略（按索引创建时间）",
+        "default_state": "hot",
+        "states": [
+            {
+                "name": "hot",
+                "actions": [{"retry": {"count": 3, "backoff": "exponential", "delay": "1m"}}],
+                # 时间在 apply 时按配置注入；此处占位 30 天
+                "transitions": [{"state": "read_only", "conditions": {"min_index_age": "30d"}}],
+            },
+            {
+                "name": "read_only",
+                "actions": [{"read_only": {}}],
+                "transitions": [{"state": "delete", "conditions": {"min_index_age": "60d"}}],
+            },
+            {"name": "delete", "actions": [{"delete": {}}]},
+        ],
+        "ism_template": [{"index_patterns": [INDEX_PATTERN], "priority": 100}],
+    }
+}
+
+
 def ensure_template() -> None:
     client = get_opensearch_client()
     client.transport.perform_request(
         "PUT", f"/_index_template/{INDEX_TEMPLATE}", body=TEMPLATE_BODY
+    )
+
+
+def apply_ism_policy(*, hot_days: int = 30, delete_days: int = 60) -> None:
+    """安装 ISM 保留策略（幂等 PUT）。delete_days<=0 时不安装（保留无限期）。
+
+    真实执行需 OpenSearch 的 ISM 插件（自托管镜像默认包含）。
+    """
+    if delete_days <= 0:
+        return
+    import copy
+
+    policy = copy.deepcopy(ISM_POLICY_BODY)
+    states = policy["policy"]["states"]
+    states[0]["transitions"][0]["conditions"]["min_index_age"] = f"{hot_days}d"
+    states[1]["transitions"][0]["conditions"]["min_index_age"] = f"{delete_days}d"
+    client = get_opensearch_client()
+    client.transport.perform_request(
+        "PUT", f"/_plugins/_ism/policies/{ISM_POLICY_ID}", body=policy
     )
 
 

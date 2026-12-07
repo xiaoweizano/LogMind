@@ -5,6 +5,7 @@ import {
   ElDatePicker,
   ElDrawer,
   ElInput,
+  ElMessage,
   ElOption,
   ElRow,
   ElSelect,
@@ -12,6 +13,7 @@ import {
   ElTable,
   ElTableColumn,
   ElTag,
+  ElTooltip,
 } from "element-plus";
 import { onMounted, reactive, ref } from "vue";
 import { ApiError } from "@/api/client";
@@ -122,6 +124,55 @@ async function openDetail(row: SearchEvent): Promise<void> {
 
 function formatTime(value: string | null): string {
   return value ? new Date(value).toLocaleString() : "—";
+}
+
+/** 从查询串提取需高亮的自由词（PRODUCT_SPEC §5.4 关键词高亮）。 */
+function highlightTerms(): string[] {
+  const terms: string[] = [];
+  const re = /"([^"]+)"|(\S+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(form.query)) !== null) {
+    if (m[1]) {
+      terms.push(m[1]); // 引号短语
+    } else if (m[2] && !m[2].includes(":")) {
+      terms.push(m[2]); // 裸词（跳过 level:xx 这类字段过滤）
+    }
+  }
+  return [...new Set(terms.filter((t) => t.length > 0))].sort((a, b) => b.length - a.length);
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/** 返回已转义并高亮的消息 HTML（关键词用 <mark> 包裹；内容全部转义防 XSS）。 */
+function highlightedMessage(message: string): string {
+  const terms = highlightTerms();
+  let html = escapeHtml(message);
+  const special = /[.*+?^${}()|[\]\\]/g;
+  for (const term of terms) {
+    const pattern = escapeHtml(term).replace(special, "\\$&");
+    html = html.replace(new RegExp(pattern, "gi"), (hit) => `<mark>${hit}</mark>`);
+  }
+  return html;
+}
+
+async function copyText(text: string, label: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    ElMessage.success(`${label}已复制`);
+  } catch {
+    ElMessage.error("复制失败，请手动选择");
+  }
+}
+
+function eventQueryLink(row: SearchEvent): string {
+  const params = new URLSearchParams({ project_id: auth.currentProjectId ?? "" });
+  return `${window.location.origin}/search?event=${row.event_id}&${params.toString()}`;
 }
 
 onMounted(() => {
@@ -256,11 +307,57 @@ onMounted(() => {
             width="110"
           />
           <el-table-column
-            prop="message"
             label="消息"
             min-width="400"
             show-overflow-tooltip
-          />
+          >
+            <template #default="{ row }">
+              <span v-html="highlightedMessage(row.message)" />
+            </template>
+          </el-table-column>
+          <el-table-column
+            label="操作"
+            width="120"
+          >
+            <template #default="{ row }">
+              <el-tooltip
+                content="复制事件 ID"
+                placement="top"
+              >
+                <el-button
+                  link
+                  size="small"
+                  @click.stop="copyText((row as SearchEvent).event_id, '事件 ID')"
+                >
+                  ID
+                </el-button>
+              </el-tooltip>
+              <el-tooltip
+                content="复制原文"
+                placement="top"
+              >
+                <el-button
+                  link
+                  size="small"
+                  @click.stop="copyText((row as SearchEvent).message, '原文')"
+                >
+                  原文
+                </el-button>
+              </el-tooltip>
+              <el-tooltip
+                content="复制查询链接"
+                placement="top"
+              >
+                <el-button
+                  link
+                  size="small"
+                  @click.stop="copyText(eventQueryLink(row as SearchEvent), '链接')"
+                >
+                  链接
+                </el-button>
+              </el-tooltip>
+            </template>
+          </el-table-column>
         </el-table>
         <div
           v-if="nextCursor"
@@ -292,6 +389,26 @@ onMounted(() => {
           >
             trace_id={{ selected.trace_id }}
           </p>
+          <div class="copy-bar">
+            <el-button
+              size="small"
+              @click="copyText(selected.event_id, '事件 ID')"
+            >
+              复制事件 ID
+            </el-button>
+            <el-button
+              size="small"
+              @click="copyText(selected.message, '原文')"
+            >
+              复制原文
+            </el-button>
+            <el-button
+              size="small"
+              @click="copyText(eventQueryLink(selected), '链接')"
+            >
+              复制查询链接
+            </el-button>
+          </div>
           <pre class="message">{{ selected.message }}</pre>
           <h4>上下文（同文件 ±10 条）</h4>
           <el-skeleton
@@ -321,6 +438,14 @@ onMounted(() => {
 </template>
 
 <style scoped>
+:deep(mark),
+mark {
+  background: var(--el-color-warning-light-5);
+  color: inherit;
+  padding: 0 1px;
+  border-radius: 2px;
+}
+
 .filter-bar {
   margin-bottom: 12px;
 }
@@ -348,6 +473,12 @@ onMounted(() => {
   white-space: pre-wrap;
   word-break: break-all;
   font-size: 12px;
+}
+
+.copy-bar {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0 12px;
 }
 
 .context-row {

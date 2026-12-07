@@ -85,6 +85,20 @@ function onUserCommand(command: string): void {
           用户管理
         </router-link>
         <router-link
+          v-if="auth.isSystemAdmin"
+          to="/admin/audit"
+          class="header-link"
+        >
+          审计
+        </router-link>
+        <router-link
+          v-if="auth.isSystemAdmin"
+          to="/projects"
+          class="header-link"
+        >
+          项目
+        </router-link>
+        <router-link
           v-if="auth.currentProjectId"
           to="/search"
           class="header-link"

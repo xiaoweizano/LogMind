@@ -84,6 +84,20 @@ test_query；报告下载权限=test_reports。
 4.  Playwright E2E（登录/导入/检索/异常/AI/报告全流程）。
 5.  CI 实际执行（workflow 已交付，待仓库托管平台确定）。
 
+## 规格收尾（2026-12-07）
+
+补齐 PRD 中"只有 API 没有界面/实现"的最后 5 处：
+- **检索栏目关键词高亮**（PRODUCT_SPEC §5.4）：自由词/引号短语在结果消息中 `<mark>` 高亮，
+  内容先转义再包裹（XSS 安全）
+- **检索栏目复制功能**（§5.4）：事件 ID / 原文 / 查询链接，表格行与详情抽屉两处入口
+- **项目创建 UI**（§2.2）：系统管理员可建项目并自动成为其项目管理员；列表展示状态与时间
+- **审计日志页面**（§3.2）：系统管理员查看全部审计（时间/操作/结果/资源/操作人/IP），
+  支持按操作前缀过滤与分页
+- **OpenSearch ISM 保留策略**（DATA_MODEL §1）：热态→只读→删除三态生命周期，
+  周期由 `event_retention_days` 派生，scheduler 幂等安装
+
+验证：pytest 195 / vitest 44（+8）/ E2E 13；ruff/mypy/eslint/vue-tsc/build 全绿。
+
 ## 容器环境验收（2026-12-07，GitHub Actions runner）
 
 本机 Docker Desktop 无法运行（Win10 已停止支持，安装器报“此应用无法在你的电脑上运行”；

@@ -9,6 +9,8 @@ const HomeView = () => import("@/views/HomeView.vue");
 const LoginView = () => import("@/views/LoginView.vue");
 const LogsExplorerView = () => import("@/views/LogsExplorerView.vue");
 const ProjectMembersView = () => import("@/views/ProjectMembersView.vue");
+const AuditLogView = () => import("@/views/AuditLogView.vue");
+const ProjectsView = () => import("@/views/ProjectsView.vue");
 const ReportsView = () => import("@/views/ReportsView.vue");
 const RulesView = () => import("@/views/RulesView.vue");
 const SourcesView = () => import("@/views/SourcesView.vue");
@@ -40,6 +42,13 @@ const router = createRouter({
     { path: "/reports", name: "reports", component: ReportsView },
     { path: "/sources", name: "sources", component: SourcesView },
     { path: "/rules", name: "rules", component: RulesView },
+    { path: "/projects", name: "projects", component: ProjectsView },
+    {
+      path: "/admin/audit",
+      name: "admin-audit",
+      component: AuditLogView,
+      meta: { requiresAdmin: true },
+    },
     { path: "/:pathMatch(.*)*", redirect: "/" },
   ],
 });

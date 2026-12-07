@@ -60,10 +60,11 @@
 | 门槛 | 状态 |
 | ---- | ---- |
 | P0 功能测试通过 | ✅ 自动化测试覆盖并全绿 |
-| 关键集成测试通过 | ✅ 真 PG 集成；CH/OS 集成待容器 |
+| 关键集成测试通过 | ✅ 真 PG 集成 + **GitHub runner 容器全栈验收通过**（2026-12-07） |
 | 安全验收通过 | ✅ 自动化项全绿（映射见下）；渗透级测试未做 |
 | 10GB 专项测试 | ⏳ 生成器/基准就绪；实测需容器+硬件 |
 | 故障恢复测试 | ✅ 关键路径自动化（worker 失败/取消/broker 降级/OS 降级）；磁盘满实测待环境 |
+| Linux 容器栈验证 | ✅ GitHub Actions ubuntu-latest 上 8 服务 healthy + 迁移 + readiness 200（2026-12-07） |
 | Linux 全新部署 | ⏳ compose/脚本就绪；实机验证待容器环境 |
 | 文档/版本/迁移/升级 | ✅ OPERATIONS.md + USER_GUIDE.md + 迁移链 0001~0008 + 回滚说明 |
 
@@ -82,6 +83,32 @@ test_query；报告下载权限=test_reports。
     clickhouse-connect×server 26.8（含 urllib3 PoolKey 兼容问题，见下）。
 4.  Playwright E2E（登录/导入/检索/异常/AI/报告全流程）。
 5.  CI 实际执行（workflow 已交付，待仓库托管平台确定）。
+
+## 容器环境验收（2026-12-07，GitHub Actions runner）
+
+本机 Docker Desktop 无法运行（Win10 已停止支持，安装器报“此应用无法在你的电脑上运行”；
+WSL2 功能启用与内核 MSI 安装均反复失败）。改用 **GitHub Actions ubuntu-latest runner
+（全新 Linux + Docker）** 完成容器验收，workflow 在 `integration` 分支推送时自动触发。
+
+**结果：backend / frontend / integration 三个 job 全部通过。**
+
+已验证（首次真实容器环境）：
+- `docker compose` 全栈 8 服务启动、healthcheck 全部通过
+- `alembic upgrade head` 在容器内 PostgreSQL 18 上成功
+- readiness **200**：PostgreSQL / Redis / ClickHouse / OpenSearch 四组件全部 ok
+- ADR-0001 运行时冒烟：**ClickHouse 26.8.57.3** 版本查询成功、OpenSearch 响应正常、
+  celery worker ping 应答
+
+过程中修复的真实问题（都是只在真实容器环境暴露的）：
+1. PostgreSQL 18 镜像数据卷布局变更（`/var/lib/postgresql/18/docker`），旧挂载点致启动失败
+2. API/Worker 未接收 ClickHouse 口令（服务端设了口令、客户端为空 → 194 认证失败）
+3. CH 镜像在空口令时禁用 default 用户网络访问（CI 环境须显式非空口令）
+4. readiness 检测脚本状态码解析错误
+5. celery ping 节点名需在容器内求值（宿主 `$(hostname)` 不匹配）
+6. 测试代码两处 Windows/Linux 平台语义差异（safe_join 反斜杠、PDF pango）
+
+**仍未完成**：10GB 全链路导入、3–5 并发导入、搜索 P95、5 秒采集延迟实测
+（需在 runner 上跑大数据量，耗时较长，可作为后续单独 workflow 或本地有 Docker 时执行）。
 
 ## 可观测性与保留闭环（2026-12-05）
 

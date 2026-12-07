@@ -107,11 +107,15 @@ jobs:
       - name: API readiness（聚合 PG/Redis/CH/OS）
         run: |
           for i in $(seq 1 60); do
-            body=$(curl -s -w '%{http_code}' http://localhost:8000/api/v1/health || true)
-            code=$(echo "$body" | tail -1)
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/api/v1/health || true)
             echo "readiness: $code"
-            [ "$code" = "200" ] && exit 0
-            [ "$code" = "503" ] && echo "$body" | head -1
+            if [ "$code" = "200" ]; then
+              curl -s http://localhost:8000/api/v1/health | head -c 600; echo
+              exit 0
+            fi
+            if [ "$code" = "503" ]; then
+              curl -s http://localhost:8000/api/v1/health | head -c 600; echo
+            fi
             sleep 5
           done
           docker compose --env-file .env -f deploy/docker-compose.yml logs api clickhouse opensearch

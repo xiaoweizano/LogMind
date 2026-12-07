@@ -85,6 +85,8 @@ services:
       LOGMIND_POSTGRES_DB: logmind
       LOGMIND_REDIS_URL: redis://redis:6379/0
       LOGMIND_CLICKHOUSE_HOST: clickhouse
+      LOGMIND_CLICKHOUSE_USER: default
+      LOGMIND_CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
       LOGMIND_CLICKHOUSE_DB: logmind
       LOGMIND_OPENSEARCH_HOSTS: http://opensearch:9200
       LOGMIND_DATA_DIR: /var/lib/logmind
@@ -120,6 +122,8 @@ services:
       LOGMIND_POSTGRES_DB: logmind
       LOGMIND_REDIS_URL: redis://redis:6379/0
       LOGMIND_CLICKHOUSE_HOST: clickhouse
+      LOGMIND_CLICKHOUSE_USER: default
+      LOGMIND_CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
       LOGMIND_CLICKHOUSE_DB: logmind
       LOGMIND_OPENSEARCH_HOSTS: http://opensearch:9200
       LOGMIND_DATA_DIR: /var/lib/logmind

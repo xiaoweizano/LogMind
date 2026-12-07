@@ -86,6 +86,11 @@ jobs:
       - name: Start stack
         run: |
           cp .env.example .env
+          # CH 镜像在 CLICKHOUSE_PASSWORD 为空时会禁用 default 用户的网络访问
+          # （见 entrypoint 日志），CI 环境必须给非空口令
+          sed -i 's/^CLICKHOUSE_PASSWORD=$/CLICKHOUSE_PASSWORD=ci-ch-pass/' .env
+          sed -i 's/^LOGMIND_CLICKHOUSE_PASSWORD=$/LOGMIND_CLICKHOUSE_PASSWORD=ci-ch-pass/' .env
+          grep -E 'CLICKHOUSE_PASSWORD' .env
           docker compose --env-file .env -f deploy/docker-compose.yml up -d --build
       - name: Wait for all services healthy
         run: |

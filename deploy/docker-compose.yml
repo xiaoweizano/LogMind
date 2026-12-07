@@ -39,7 +39,7 @@ services:
       CLICKHOUSE_DB: logmind
       CLICKHOUSE_USER: default
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
-    mem_limit: 2g
+    mem_limit: 3g
     ulimits:
       nofile: 262144
     ports:

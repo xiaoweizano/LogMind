@@ -77,7 +77,8 @@ jobs:
   # GH runner 提供全新 Ubuntu + Docker，即 Linux 容器环境的首次实机验收。
   # 内存 7GB：CH/OS 内存上限按 dev compose 配置可跑；若 OOM 先调低 mem_limit 再查。
   integration:
-    if: github.event_name == 'workflow_dispatch'
+    # 手动触发，或推送到 integration 分支时自动跑（便于不装 Docker 时借 GitHub runner 验收）
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/integration')
     needs: [backend, frontend]
     runs-on: ubuntu-latest
     steps:

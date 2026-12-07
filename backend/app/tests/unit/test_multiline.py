@@ -93,7 +93,6 @@ def test_snapshot_and_restore_open_block() -> None:
     nl = chr(10)
     head = "2026-12-02 10:00:00.123 ERROR [main] c.app.Svc - boom" + nl
     first_part = head + "java.lang.IllegalStateException: closed" + nl
-    second_part = "\tat app.Svc.run(Svc.java:9)" + nl
 
     a1 = MultilineAssembler()
     raws = [

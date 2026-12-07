@@ -131,14 +131,9 @@ jobs:
           os_client = get_opensearch_client()
           print('OS:', os_client.info()['version']['distribution'])
           "
-          docker compose --env-file .env -f deploy/docker-compose.yml exec -T api \
-            python -c "
-          import json
-          from app.tasks.celery_app import celery_app
-          from celery.contrib.testing.worker import start_worker
-          " 2>/dev/null || true
+          # celery 节点名 = celery@<worker 容器主机名>，必须在容器内求值
           docker compose --env-file .env -f deploy/docker-compose.yml exec -T worker \
-            celery -A app.tasks.celery_app inspect ping --destination "celery@$(hostname)"
+            sh -c 'celery -A app.tasks.celery_app inspect ping -d "celery@$HOSTNAME"'
       - name: Upload compose logs on failure
         if: failure()
         run: |

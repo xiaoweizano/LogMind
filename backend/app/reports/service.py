@@ -54,16 +54,34 @@ def render_report_files(
     return out
 
 
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def csv_safe(value: object) -> str:
+    """CSV 公式注入防护：以 = + - @ 制表符 回车开头的单元格加单引号前缀，
+    避免在 Excel/LibreOffice 打开报告时被当作公式执行（日志内容属不可信输入）。"""
+    text = "" if value is None else str(value)
+    if text.startswith(_FORMULA_PREFIXES):
+        return "'" + text
+    return text
+
+
 def _render_csv(snapshot: ReportSnapshot) -> str:
-    lines = ["section,key,value"]
+    import csv as csv_mod
+    import io as io_mod
+
+    buffer = io_mod.StringIO()
+    writer = csv_mod.writer(buffer, lineterminator="\n")
+    writer.writerow(["section", "key", "value"])
     for key, value in snapshot.totals.items():
-        lines.append(f"totals,{key},{value}")
+        writer.writerow(["totals", csv_safe(key), csv_safe(value)])
     for row in snapshot.trend:
-        lines.append(f"trend,{row.get('bucket','')},{row.get('count',0)}")
+        writer.writerow(["trend", csv_safe(row.get("bucket", "")), csv_safe(row.get("count", 0))])
     for row in snapshot.top_anomalies:
-        title = str(row.get("title", "")).replace('"', "'")
-        lines.append(f"anomaly,\"{title}\",{row.get('occurrence_count', 0)}")
-    return "\n".join(lines) + "\n"
+        writer.writerow(
+            ["anomaly", csv_safe(row.get("title", "")), csv_safe(row.get("occurrence_count", 0))]
+        )
+    return buffer.getvalue()
 
 
 def _render_html(snapshot: ReportSnapshot) -> str:

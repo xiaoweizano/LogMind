@@ -86,6 +86,7 @@ def login(
         password=payload.password,
         ip=client_ip(request),
         settings=settings,
+        user_agent=request.headers.get("User-Agent"),
     )
     _set_auth_cookies(response, settings, token, csrf_cookie)
     return me_payload(db, user)

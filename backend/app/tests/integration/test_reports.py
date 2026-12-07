@@ -154,3 +154,52 @@ def test_dashboard_aggregates(report_client: TestClient, admin: dict) -> None:
     assert body["totals"]["total"] == 120
     assert len(body["trend"]) == 2
     assert body["open_anomalies"] == 0
+
+
+# ---- CSV 公式注入防护 ----
+
+
+def test_csv_safe_prefixes_formula_chars() -> None:
+    from app.reports.service import csv_safe
+
+    assert csv_safe("=cmd|'/c calc'!A1") == "'=cmd|'/c calc'!A1"
+    assert csv_safe("+1234567890") == "'+1234567890"
+    assert csv_safe("-2+3") == "'-2+3"
+    assert csv_safe("@SUM(A1)") == "'@SUM(A1)"
+    assert csv_safe("\t=1+1") == "'\t=1+1"
+    assert csv_safe("\r=1+1") == "'\r=1+1"
+
+
+def test_csv_safe_leaves_normal_text() -> None:
+    from app.reports.service import csv_safe
+
+    assert csv_safe("order timeout after 3s") == "order timeout after 3s"
+    assert csv_safe(42) == "42"
+    assert csv_safe(None) == ""
+
+
+def test_rendered_csv_escapes_injected_title() -> None:
+    """报告中的异常组标题来自日志（不可信输入），导出 CSV 时必须转义公式。"""
+    from pathlib import Path
+
+    from app.reports.service import ReportSnapshot, render_report_files
+
+    snapshot = ReportSnapshot(
+        project_id="p-1",
+        window_start="2026-06-01T00:00:00Z",
+        window_end="2026-06-02T00:00:00Z",
+        generated_at="2026-06-02T00:00:00Z",
+        totals={"total": 10, "error": 1},
+        trend=[{"bucket": "2026-06-01T10:00:00Z", "count": 10}],
+        top_anomalies=[
+            {"title": "=HYPERLINK(\"http://evil\")", "severity": "high", "occurrence_count": 3}
+        ],
+    )
+    import tempfile
+
+    tmp = Path(tempfile.mkdtemp())
+    files = render_report_files(snapshot, tmp, ["csv"])
+    csv_text = (tmp / Path(files["csv"]).name).read_text(encoding="utf-8")
+    # 注入的公式单元格必须以单引号开头（未被当作可执行公式）
+    assert "'=HYPERLINK(" in csv_text
+    assert "\n=HYPERLINK" not in csv_text

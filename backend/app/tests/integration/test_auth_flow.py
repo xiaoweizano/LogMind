@@ -146,3 +146,17 @@ def test_csrf_cookie_signature_invalid_value_rejected(client: TestClient, admin:
     client.cookies.set(CSRF_COOKIE, "tampered-value.nosig", domain="testserver", path="/")
     resp = auth_post(client, "/api/v1/projects", json={"name": "x"})
     assert resp.status_code == 403
+
+
+def test_login_success_audit_includes_user_agent(client: TestClient, admin: dict) -> None:
+    client.post(
+        "/api/v1/auth/login",
+        json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD},
+        headers={"User-Agent": "LogMind-Test-UA/1.0"},
+    )
+    audit = client.get("/api/v1/audit-logs", params={"action": "auth.login"}).json()
+    assert audit["total"] >= 1
+    assert any(
+        (item.get("metadata_json") or {}).get("user_agent") == "LogMind-Test-UA/1.0"
+        for item in audit["items"]
+    )

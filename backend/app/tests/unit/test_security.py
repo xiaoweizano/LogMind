@@ -32,3 +32,16 @@ def test_password_policy() -> None:
     assert security.validate_password_policy("short") is not None
     assert security.validate_password_policy("a" * 201) is not None
     assert security.validate_password_policy("This-is-a-long-password") is None
+
+
+def test_password_policy_rejects_all_digits() -> None:
+    assert security.validate_password_policy("1234567890123") == "密码不能全部为数字"
+
+
+def test_password_policy_rejects_common_weak() -> None:
+    assert security.validate_password_policy("password123") == "密码过于常见，请更换更复杂的密码"
+    assert security.validate_password_policy("Administrator") == "密码过于常见，请更换更复杂的密码"
+
+
+def test_password_policy_accepts_strong() -> None:
+    assert security.validate_password_policy("Tr0ub4dor&3xyz") is None

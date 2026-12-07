@@ -75,10 +75,26 @@ def csrf_value_from_cookie(cookie_value: str | None) -> str | None:
     return value
 
 
+_WEAK_PASSWORDS = frozenset(
+    {
+        "password", "password1", "password123", "1234567890", "12345678901",
+        "qwertyuiop", "qwerty12345", "admin12345", "administrator",
+        "letmein123", "welcome123", "changeme123", "iloveyou123",
+    }
+)
+
+
 def validate_password_policy(password: str) -> str | None:
-    """返回错误说明；None 表示通过。V1 基线策略，后续可配置化。"""
+    """返回错误说明；None 表示通过。V1 基线策略，后续可配置化。
+
+    规则：≥10 字符；不得全为数字；不得为常见弱密码。
+    """
     if len(password) < 10:
         return "密码长度至少 10 个字符"
     if len(password) > 200:
         return "密码长度不能超过 200 个字符"
+    if password.isdigit():
+        return "密码不能全部为数字"
+    if password.lower() in _WEAK_PASSWORDS:
+        return "密码过于常见，请更换更复杂的密码"
     return None

@@ -93,6 +93,9 @@ class Settings(BaseSettings):
     # 登录 IP 维度限速（次/分钟/IP）
     login_ip_rate_per_min: int = 60
 
+    # 磁盘水位保护（ACCEPTANCE §4：磁盘接近满时暂停接收）：剩余空间低于该值拒绝新上传
+    min_free_disk_bytes: int = 2 * 1024 * 1024 * 1024  # 2 GiB
+
     @property
     def database_url(self) -> str:
         return (

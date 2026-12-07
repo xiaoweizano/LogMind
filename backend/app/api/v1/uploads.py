@@ -100,6 +100,13 @@ def init_upload(
     settings: SettingsDep,
     store: StoreDep,
 ) -> UploadStatusResponse:
+    from app.core.disk_guard import require_free_space
+
+    require_free_space(
+        settings.data_dir,
+        min_free_bytes=settings.min_free_disk_bytes,
+        incoming_bytes=payload.total_size,
+    )
     session = uploads_service.init_upload(
         db,
         project=ctx.project,

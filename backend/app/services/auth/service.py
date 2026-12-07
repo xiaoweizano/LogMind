@@ -44,7 +44,8 @@ def get_user_by_email(db: Session, email: str) -> User | None:
 
 
 def authenticate(
-    db: Session, *, email: str, password: str, ip: str | None, settings: Settings
+    db: Session, *, email: str, password: str, ip: str | None, settings: Settings,
+    user_agent: str | None = None,
 ) -> tuple[User, str, str]:
     """校验凭据并签发会话。返回 (user, session_token, csrf_cookie_value)。
 
@@ -120,7 +121,13 @@ def authenticate(
     user.locked_until = None
     user.last_login_at = now
     token, csrf_cookie_value = _start_session(db, user=user, ip=ip, settings=settings)
-    write_audit(db, action="auth.login", actor_user_id=user.id, ip_address=ip)
+    write_audit(
+        db,
+        action="auth.login",
+        actor_user_id=user.id,
+        ip_address=ip,
+        metadata={"user_agent": (user_agent or "")[:255]},
+    )
     db.commit()
     return user, token, csrf_cookie_value
 

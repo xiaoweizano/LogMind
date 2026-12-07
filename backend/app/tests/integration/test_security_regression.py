@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -42,8 +43,10 @@ def test_safe_join_blocks_traversal(tmp_path: Path) -> None:
     base.mkdir(parents=True)
     with pytest.raises(AppError):
         safe_join(base, "../p-2/file.json")
-    with pytest.raises(AppError):
-        safe_join(base, "..\\..\\etc\\passwd")
+    # 反斜杠是 Windows 分隔符；Linux 上它是合法文件名字符（不构成穿越）
+    if sys.platform == "win32":
+        with pytest.raises(AppError):
+            safe_join(base, "..\\..\\etc\\passwd")
     # 正常路径可用
     target = base / "r1" / "a.json"
     target.parent.mkdir(parents=True)

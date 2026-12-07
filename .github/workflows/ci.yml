@@ -102,8 +102,7 @@ jobs:
       - name: API readiness（聚合 PG/Redis/CH/OS）
         run: |
           for i in $(seq 1 60); do
-            body=$(curl -s -w '
-%{http_code}' http://localhost:8000/api/v1/health || true)
+            body=$(curl -s -w '%{http_code}' http://localhost:8000/api/v1/health || true)
             code=$(echo "$body" | tail -1)
             echo "readiness: $code"
             [ "$code" = "200" ] && exit 0

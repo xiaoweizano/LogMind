@@ -2,6 +2,7 @@
 import { ElDropdown, ElDropdownItem, ElDropdownMenu, ElMessage, ElOption, ElSelect } from "element-plus";
 import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
+import brandMark from "@/assets/brand-mark.svg";
 import { useAuthStore } from "@/stores/auth";
 import ChangePasswordDialog from "@/components/ChangePasswordDialog.vue";
 
@@ -55,7 +56,16 @@ function onUserCommand(command: string): void {
         <router-link
           to="/"
           class="app-title"
-        >LogMind</router-link>
+        >
+          <img
+            class="app-logo"
+            :src="brandMark"
+            alt=""
+            width="30"
+            height="30"
+          >
+          <span class="app-name">LogMind</span>
+        </router-link>
         <span class="app-subtitle">智能日志分析平台</span>
       </div>
       <div
@@ -174,6 +184,16 @@ function onUserCommand(command: string): void {
     <el-main>
       <router-view />
     </el-main>
+    <footer class="app-footer">
+      <img
+        class="app-footer-mark"
+        :src="brandMark"
+        alt=""
+        width="16"
+        height="16"
+      >
+      <span>LogMind · 智能日志分析平台</span>
+    </footer>
   </el-container>
 
   <ChangePasswordDialog v-model="pwdDialogVisible" />
@@ -189,19 +209,33 @@ function onUserCommand(command: string): void {
   align-items: center;
   justify-content: space-between;
   border-bottom: 1px solid var(--el-border-color-light);
+  background-color: var(--el-bg-color);
 }
 
 .app-brand {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 12px;
 }
 
 .app-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-size: 20px;
   font-weight: 600;
   color: var(--el-color-primary);
   text-decoration: none;
+}
+
+.app-logo {
+  display: block;
+  width: 30px;
+  height: 30px;
+}
+
+.app-name {
+  letter-spacing: 0.01em;
 }
 
 .app-subtitle {
@@ -228,5 +262,20 @@ function onUserCommand(command: string): void {
 .user-info {
   font-size: 13px;
   color: var(--el-text-color-secondary);
+}
+
+.app-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px 0;
+  font-size: 12px;
+  color: var(--el-text-color-placeholder);
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+
+.app-footer-mark {
+  opacity: 0.7;
 }
 </style>

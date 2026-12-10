@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="LogMind">
+  <defs>
+    <linearGradient id="lm-mint" x1="6" y1="2" x2="54" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#6EE7B7"/>
+      <stop offset="1" stop-color="#10B981"/>
+    </linearGradient>
+    <linearGradient id="lm-green" x1="14" y1="12" x2="50" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0E9A70"/>
+      <stop offset="1" stop-color="#065F46"/>
+    </linearGradient>
+    <linearGradient id="lm-spark" x1="44" y1="5" x2="56" y2="21" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#5EEAD4"/>
+    </linearGradient>
+  </defs>
+  <circle cx="31" cy="33" r="26" fill="#E6FAF1"/>
+  <circle cx="31" cy="33" r="25" fill="none" stroke="url(#lm-mint)" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="80 20" pathLength="100"/>
+  <circle cx="31" cy="33" r="17.6" fill="none" stroke="url(#lm-green)" stroke-width="5.2" stroke-linecap="round" stroke-dasharray="73 27" pathLength="100"/>
+  <circle cx="31" cy="33" r="10.2" fill="none" stroke="#0C2544" stroke-width="5.6" stroke-linecap="round" stroke-dasharray="71 29" pathLength="100"/>
+  <circle cx="25.9" cy="38.1" r="2.7" fill="#9DEFD1"/>
+  <path d="M50.4 4.6c.9 4.6 2.6 6.6 7.4 7.6-4.8 1-6.5 3-7.4 7.6-.9-4.6-2.6-6.6-7.4-7.6 4.8-1 6.5-3 7.4-7.6Z" fill="url(#lm-spark)"/>
+</svg>

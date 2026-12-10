@@ -52,6 +52,15 @@ describe("LoginView", () => {
     expect(wrapper.text()).toContain("登录");
   });
 
+  it("渲染品牌 Logo 与标语", async () => {
+    const { wrapper } = await mountView();
+    const logo = wrapper.find("img.login-logo");
+    expect(logo.exists()).toBe(true);
+    // Vite 将 src/assets 下的 SVG 内联为 data URL
+    expect(logo.attributes("src")).toMatch(/^data:image\/svg\+xml/);
+    expect(wrapper.text()).toContain("智能日志分析平台");
+  });
+
   it("空表单提交显示校验提示", async () => {
     const { wrapper } = await mountView();
     await wrapper.find("form").trigger("submit");

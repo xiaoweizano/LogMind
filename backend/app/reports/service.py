@@ -84,6 +84,26 @@ def _render_csv(snapshot: ReportSnapshot) -> str:
     return buffer.getvalue()
 
 
+def _brand_mark_svg() -> str:
+    """报告页头内嵌的品牌标记（与前端 public/brand-mark.svg 同源）。
+
+    内联而非外链：报告 HTML 以 file/blob 打开或离线分发时仍能显示，
+    且不引入额外静态依赖（PRODUCT_SPEC §5.8 报告可独立归档）。
+    """
+    return (
+        '<svg viewBox="0 0 64 64" width="36" height="36" aria-hidden="true">'
+        '<circle cx="31" cy="33" r="25" fill="none" stroke="#C9FBE7" stroke-width="2.6"'
+        ' stroke-linecap="round" stroke-dasharray="80 20" pathLength="100"/>'
+        '<circle cx="31" cy="33" r="17.6" fill="none" stroke="#137E5F" stroke-width="5.2"'
+        ' stroke-linecap="round" stroke-dasharray="73 27" pathLength="100"/>'
+        '<circle cx="31" cy="33" r="10.2" fill="none" stroke="#0C2544" stroke-width="5.6"'
+        ' stroke-linecap="round" stroke-dasharray="71 29" pathLength="100"/>'
+        '<path d="M50.4 4.6c.9 4.6 2.6 6.6 7.4 7.6-4.8 1-6.5 3-7.4 7.6'
+        '-.9-4.6-2.6-6.6-7.4-7.6 4.8-1 6.5-3 7.4-7.6Z" fill="#1FA97D"/>'
+        "</svg>"
+    )
+
+
 def _render_html(snapshot: ReportSnapshot) -> str:
     rows = "".join(
         f"<tr><td>{k}</td><td>{v}</td></tr>" for k, v in snapshot.totals.items()
@@ -100,10 +120,16 @@ def _render_html(snapshot: ReportSnapshot) -> str:
     return f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <title>LogMind 报告 {snapshot.window_start} ~ {snapshot.window_end}</title>
-<style>body{{font-family:sans-serif;margin:24px}}table{{border-collapse:collapse}}
-td,th{{border:1px solid #ccc;padding:4px 10px}}h2{{margin-top:24px}}</style></head>
+<style>body{{font-family:sans-serif;margin:24px;color:#1f2937}}
+table{{border-collapse:collapse}}td,th{{border:1px solid #ccc;padding:4px 10px}}
+h2{{margin-top:24px}}
+.report-brand{{display:flex;align-items:center;gap:10px;border-bottom:2px solid #0F7156;
+padding-bottom:12px}}.report-brand h1{{margin:0;font-size:22px;color:#0F7156}}
+.report-sub{{margin:2px 0 0;font-size:12px;color:#6b7280}}</style></head>
 <body>
-<h1>LogMind 分析报告</h1>
+<div class="report-brand">{_brand_mark_svg()}
+<div><h1>LogMind 分析报告</h1><p class="report-sub">智能日志分析平台</p></div>
+</div>
 <p>项目 {snapshot.project_id} · 窗口 {snapshot.window_start} ~ {snapshot.window_end}
 · 生成于 {snapshot.generated_at}</p>
 <h2>统计</h2><table><tr><th>指标</th><th>值</th></tr>{rows}</table>

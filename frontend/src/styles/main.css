@@ -1,3 +1,18 @@
+/* 品牌主题变量：Logo 的墨绿 + 薄荷绿；Element Plus 派生色按 primary 明度梯度手工推导 */
+:root {
+  --el-color-primary: #0f7156;
+  --el-color-primary-dark-2: #0c5a45;
+  --el-color-primary-light-3: #4f9c86;
+  --el-color-primary-light-5: #87bdb0;
+  --el-color-primary-light-7: #bedcd5;
+  --el-color-primary-light-8: #d4e8e2;
+  --el-color-primary-light-9: #eaf3f0;
+  --lm-color-mint: #7fe7c2;
+  --lm-color-mint-soft: #c9fbe7;
+  --lm-color-ink: #0c2544;
+  --lm-gradient-brand: linear-gradient(135deg, #1fa97d 0%, #0f7156 100%);
+}
+
 body {
   margin: 0;
   font-family:

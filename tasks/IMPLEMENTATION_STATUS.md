@@ -219,3 +219,5 @@ cp .env.example .env && docker compose --env-file .env -f deploy/docker-compose.
   2026-12-02   Phase 10 Claude Code  报告快照/渲染/下载权限/Dashboard/报告中心
   2026-12-02   Phase 11 Claude Code  安全回归补充、吞吐基准（28k/s 单进程，修复 O(n²) 切片缺陷）、安装/备份/恢复/doctor 脚本、运维与用户手册、发布门槛对照；性能专项与容器验收延后（D1-C）
   2026-12-03   加固    Claude Code  SSRF 防护（规格强制项落地）、reconciliation 对账、保留策略清理、登录 IP 限速、采集批内堆栈合并；pytest 164 passed
+  2026-12-08   文档    Claude Code  双语 README（README.md 默认英文 + README.zh-CN.md 中文，顶部互链），章节格式对齐 KnowGather 仓库（是什么/功能/技术栈/开发/数据存放位置/已知限制/免责声明/致谢/许可）
+  2026-12-09   品牌    Claude Code  品牌视觉落地：Logo 资产（SVG 源 + favicon.ico/PNG/PWA/maskable）、主色改墨绿主题、页头/登录页/页脚品牌标识、site.webmanifest、报告 HTML 页头内联标记；新增 brand 单测 3、vitest 41

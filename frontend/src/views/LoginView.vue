@@ -3,6 +3,7 @@ import { ElAlert, ElButton, ElCard, ElForm, ElFormItem, ElInput } from "element-
 import { reactive, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ApiError } from "@/api/client";
+import brandMark from "@/assets/brand-mark.svg";
 import { useAuthStore } from "@/stores/auth";
 
 const auth = useAuthStore();
@@ -38,6 +39,21 @@ async function submit(): Promise<void> {
 
 <template>
   <div class="login-page">
+    <div class="login-hero">
+      <img
+        class="login-logo"
+        :src="brandMark"
+        alt="LogMind"
+        width="56"
+        height="56"
+      >
+      <h1 class="login-brand">
+        LogMind
+      </h1>
+      <p class="login-tagline">
+        智能日志分析平台
+      </p>
+    </div>
     <el-card class="login-card">
       <h2>LogMind 登录</h2>
       <el-alert
@@ -85,8 +101,36 @@ async function submit(): Promise<void> {
 <style scoped>
 .login-page {
   display: flex;
-  justify-content: center;
-  padding-top: 10vh;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 8vh;
+  gap: 24px;
+}
+
+.login-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.login-logo {
+  width: 56px;
+  height: 56px;
+}
+
+.login-brand {
+  margin: 4px 0 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--el-color-primary);
+}
+
+.login-tagline {
+  margin: 0;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
 }
 
 .login-card {

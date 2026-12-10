@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, apiFetch } from "@/api/client";
+import { ApiError, apiFetch, apiFetchBlob } from "@/api/client";
 
 describe("apiFetch", () => {
   afterEach(() => {
@@ -70,5 +70,61 @@ describe("apiFetch", () => {
     await apiFetch("/api/v1/projects");
     const headers = (fetchMock.mock.calls[0]?.[1]?.headers ?? {}) as Record<string, string>;
     expect(headers["X-CSRF-Token"]).toBeUndefined();
+  });
+});
+
+describe("apiFetchBlob", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("返回 Blob 并从 Content-Disposition 提取文件名", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response("a,b\n1,2\n", {
+            status: 200,
+            headers: {
+              "Content-Type": "text/csv; charset=utf-8",
+              "Content-Disposition": 'attachment; filename="logmind-export-1.csv"',
+            },
+          }),
+      ),
+    );
+    const { blob, filename } = await apiFetchBlob("/api/v1/projects/p/logs/export", {
+      method: "POST",
+      body: "{}",
+    });
+    expect(filename).toBe("logmind-export-1.csv");
+    expect(await blob.text()).toContain("a,b");
+  });
+
+  it("错误响应转换为 ApiError（不返回半截 blob）", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({ error: { code: "RATE_LIMITED", message: "too many" } }),
+            { status: 429 },
+          ),
+      ),
+    );
+    const err = await apiFetchBlob("/api/v1/projects/p/logs/export").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).code).toBe("RATE_LIMITED");
+  });
+
+  it("POST 下载携带 CSRF 头", async () => {
+    document.cookie = "logmind_csrf=csrfvalue.deadbeef; path=/";
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response("x", { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    await apiFetchBlob("/api/v1/projects/p/logs/export", { method: "POST" });
+    const headers = (fetchMock.mock.calls[0]?.[1]?.headers ?? {}) as Record<string, string>;
+    expect(headers["X-CSRF-Token"]).toBe("csrfvalue.deadbeef");
   });
 });

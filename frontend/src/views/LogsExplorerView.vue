@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  ElAlert,
   ElButton,
   ElCol,
   ElDatePicker,
@@ -17,7 +18,7 @@ import {
 } from "element-plus";
 import { onMounted, reactive, ref } from "vue";
 import { ApiError } from "@/api/client";
-import { getEventContext, searchLogs } from "@/api/logs";
+import { exportLogs, getEventContext, searchLogs } from "@/api/logs";
 import type { SearchEvent } from "@/api/logs";
 import { useAuthStore } from "@/stores/auth";
 
@@ -40,6 +41,10 @@ const selected = ref<SearchEvent | null>(null);
 const drawerVisible = ref(false);
 const contextEvents = ref<SearchEvent[]>([]);
 const contextLoading = ref(false);
+
+// 导出（PRODUCT_SPEC 扩展：检索结果 CSV/JSONL）
+const exportFormat = ref<"csv" | "jsonl">("csv");
+const exporting = ref(false);
 
 const LEVEL_COLORS: Record<string, string> = {
   ERROR: "danger",
@@ -102,6 +107,37 @@ async function loadMore(): Promise<void> {
     errorText.value = err instanceof Error ? err.message : "加载失败";
   } finally {
     loading.value = false;
+  }
+}
+
+/** 导出当前查询条件的所有命中（服务端分页循环，不依赖页面已加载的数据）。 */
+async function doExport(): Promise<void> {
+  const projectId = auth.currentProjectId;
+  if (!projectId || !form.range) return;
+  exporting.value = true;
+  try {
+    const { blob, filename } = await exportLogs(projectId, {
+      query: form.query,
+      level: form.level || null,
+      service: form.service || null,
+      host: form.host || null,
+      time_start: toIso(form.range[0]),
+      time_end: toIso(form.range[1]),
+      format: exportFormat.value,
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename ?? `logmind-export.${exportFormat.value}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    ElMessage.success("导出已开始下载");
+  } catch (err) {
+    ElMessage.error(err instanceof ApiError || err instanceof Error ? err.message : "导出失败");
+  } finally {
+    exporting.value = false;
   }
 }
 
@@ -250,6 +286,31 @@ onMounted(() => {
             </el-button>
           </el-col>
         </el-row>
+        <div class="export-bar">
+          <el-select
+            v-model="exportFormat"
+            size="small"
+            class="export-format"
+          >
+            <el-option
+              label="CSV"
+              value="csv"
+            />
+            <el-option
+              label="JSONL"
+              value="jsonl"
+            />
+          </el-select>
+          <el-button
+            size="small"
+            :loading="exporting"
+            :disabled="!form.range"
+            @click="doExport"
+          >
+            导出全部结果
+          </el-button>
+          <span class="export-hint">按当前查询条件导出（服务端分页取数，单次有行数上限）</span>
+        </div>
         <p class="hint">
           支持 level:/service:/host:/logger:/trace_id: 字段过滤、引号短语与自由词
         </p>
@@ -454,6 +515,22 @@ mark {
   color: var(--el-text-color-secondary);
   font-size: 12px;
   margin: 4px 0 0;
+}
+
+.export-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.export-format {
+  width: 96px;
+}
+
+.export-hint {
+  color: var(--el-text-color-placeholder);
+  font-size: 12px;
 }
 
 .load-more {

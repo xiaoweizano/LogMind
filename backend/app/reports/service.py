@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from app.core.csv_export import csv_safe  # noqa: F401 — 兼容旧导入路径
 from app.core.errors import AppError, ErrorCode
 
 SUPPORTED_FORMATS = ("html", "pdf", "json", "csv")
@@ -52,18 +53,6 @@ def render_report_files(
             _render_pdf(_render_html(snapshot), path)
         out[fmt] = f"{target_dir.name}/{name}"
     return out
-
-
-_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
-
-
-def csv_safe(value: object) -> str:
-    """CSV 公式注入防护：以 = + - @ 制表符 回车开头的单元格加单引号前缀，
-    避免在 Excel/LibreOffice 打开报告时被当作公式执行（日志内容属不可信输入）。"""
-    text = "" if value is None else str(value)
-    if text.startswith(_FORMULA_PREFIXES):
-        return "'" + text
-    return text
 
 
 def _render_csv(snapshot: ReportSnapshot) -> str:

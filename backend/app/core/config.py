@@ -81,6 +81,8 @@ class Settings(BaseSettings):
     # 搜索（Phase 6）
     search_max_timespan_days: float = 30.0
     search_rate_limit_per_min: int = 120
+    # 检索结果导出：单次导出最大行数（服务端按页循环直到该上限）
+    search_export_max_rows: int = 100_000
 
     # AI（Phase 8）：云端外发全局开关，默认关闭（SECURITY_DEPLOYMENT.md §1）
     ai_cloud_enabled: bool = False

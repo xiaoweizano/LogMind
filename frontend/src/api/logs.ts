@@ -1,4 +1,5 @@
-import { apiFetch } from "@/api/client";
+import { apiFetch, apiFetchBlob } from "@/api/client";
+import type { BlobResult } from "@/api/client";
 
 export interface SearchEvent {
   event_id: string;
@@ -59,4 +60,24 @@ export function getEventContext(
   return apiFetch(
     `/api/v1/events/${eventId}/context?project_id=${projectId}&before=${before}&after=${after}`,
   );
+}
+
+export interface ExportParams {
+  query: string;
+  level?: string | null;
+  service?: string | null;
+  host?: string | null;
+  trace_id?: string | null;
+  time_start: string;
+  time_end: string;
+  format: "csv" | "jsonl";
+}
+
+/** 检索结果导出（CSV/JSONL）：服务端分页循环，流式返回。 */
+export function exportLogs(projectId: string, params: ExportParams): Promise<BlobResult> {
+  return apiFetchBlob(`/api/v1/projects/${projectId}/logs/export`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(params),
+  });
 }

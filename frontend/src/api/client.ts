@@ -77,3 +77,45 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   }
   return (await resp.json()) as T;
 }
+
+export interface BlobResult {
+  blob: Blob;
+  filename: string | null;
+}
+
+function filenameFromDisposition(header: string | null): string | null {
+  if (!header) return null;
+  const match = /filename="?([^";]+)"?/i.exec(header);
+  return match ? match[1] : null;
+}
+
+/** 二进制下载封装：与 apiFetch 同样带 CSRF、超时与错误信封解析；用于 CSV/JSONL 导出。 */
+export async function apiFetchBlob(path: string, init?: RequestInit): Promise<BlobResult> {
+  const method = init?.method ?? "GET";
+  const headers: Record<string, string> = {
+    ...((init?.headers as Record<string, string>) ?? {}),
+  };
+  if (STATE_CHANGING_METHODS.has(method.toUpperCase())) {
+    headers["X-CSRF-Token"] = getCookie(CSRF_COOKIE) ?? "";
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+  let resp: Response;
+  try {
+    resp = await fetch(path, { ...init, headers, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new ApiError("TIMEOUT", "请求超时", undefined, undefined);
+    }
+    throw new ApiError("NETWORK_ERROR", "网络错误，无法连接服务", undefined, undefined);
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!resp.ok) {
+    throw await parseErrorResponse(resp);
+  }
+  return {
+    blob: await resp.blob(),
+    filename: filenameFromDisposition(resp.headers.get("Content-Disposition")),
+  };
+}

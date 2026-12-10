@@ -155,9 +155,13 @@ def _log_store() -> Any:
 
 def run_forever(interval_seconds: float = HEARTBEAT_INTERVAL_SECONDS) -> None:
     logger.info("scheduler started")
-    next_heartbeat = 0.0
+    from app.core.config import get_settings
+    from app.scheduler.heartbeat import write_heartbeat
+
+    data_dir = get_settings().data_dir
     next_tail = 0.0
     while True:
+        write_heartbeat(data_dir)  # 心跳：供 /admin/metrics 判断调度器是否停摆
         try:
             sweep_queued_ingestion()
         except Exception:

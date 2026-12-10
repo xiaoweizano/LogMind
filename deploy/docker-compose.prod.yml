@@ -155,6 +155,17 @@ services:
       # 可选：容器发现（LOGMIND_DOCKER_DISCOVERY_ENABLED=1 时才使用；只读 socket）
       - ${HOST_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock:ro
     command: python -m app.scheduler.main
+    healthcheck:
+      # 心跳文件由 scheduler 每轮循环写入（/var/lib/logmind/scheduler.heartbeat）
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import os,sys,time; p='/var/lib/logmind/scheduler.heartbeat'; sys.exit(0 if os.path.exists(p) and time.time()-os.path.getmtime(p)<120 else 1)\"",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
     mem_limit: 512m
 
   frontend:

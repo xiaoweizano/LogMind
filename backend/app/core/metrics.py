@@ -132,6 +132,17 @@ def collect_metrics(db: Any, *, data_dir: Any) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001
         result["disk"] = {"error": type(exc).__name__}
 
+    # 调度器心跳（V1.1）：文件缺失/过期 → stale=True；不阻断其余指标
+    try:
+        from app.scheduler.heartbeat import read_heartbeat
+        from app.scheduler.main import HEARTBEAT_INTERVAL_SECONDS
+
+        result["scheduler"] = read_heartbeat(
+            data_dir, interval_seconds=HEARTBEAT_INTERVAL_SECONDS
+        )
+    except Exception as exc:  # noqa: BLE001
+        result["scheduler"] = {"error": type(exc).__name__}
+
     # 采集类数据源状态（active/disabled 计数）与最近错误（V1.1）
     try:
         from sqlalchemy import func, select

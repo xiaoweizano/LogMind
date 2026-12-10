@@ -20,6 +20,12 @@ export interface SystemMetrics {
     free_gb?: number;
     error?: string;
   };
+  scheduler?: {
+    last_heartbeat_at?: string | null;
+    age_seconds?: number | null;
+    stale?: boolean;
+    error?: string;
+  };
   data_sources?: Record<string, number | string>;
   notifications?: Record<string, number | string>;
   ai_24h: {

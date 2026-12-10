@@ -508,6 +508,18 @@ onMounted(() => {
                       {{ (metrics.requests.error_rate * 100).toFixed(2) }}% · 平均
                       {{ metrics.requests.latency_avg_ms }}ms
                     </li>
+                    <li v-if="metrics.scheduler">
+                      调度器：
+                      <span
+                        :class="metrics.scheduler.stale ? 'bad' : 'ok'"
+                      >{{ metrics.scheduler.stale ? "停摆" : "正常" }}</span>
+                      <span
+                        v-if="metrics.scheduler.age_seconds !== null && metrics.scheduler.age_seconds !== undefined"
+                        class="meta"
+                      >
+                        （{{ metrics.scheduler.age_seconds }}s 前）
+                      </span>
+                    </li>
                     <li v-if="metrics.data_sources">
                       数据源：
                       <span

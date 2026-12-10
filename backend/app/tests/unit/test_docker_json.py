@@ -216,3 +216,40 @@ def test_docker_display_name_uses_container_prefix(tmp_path: Path) -> None:
         None, source=source, sink=RecordingSink(), allowlist=[str(tmp_path)]  # type: ignore[arg-type]
     )
     assert collector._state_key(logfile) == "deadbeef/deadbeef-json.log"
+
+
+def test_collect_falls_back_to_default_docker_log_dir(
+    tmp_path: Path, monkeypatch
+) -> None:  # type: ignore[no-untyped-def]
+    """config 缺 container_log_dir 时使用 settings.docker_log_dir。"""
+    import uuid
+
+    from app.core.config import get_settings
+    from app.ingestion.docker_json import DockerJsonCollector
+    from app.models import DataSource
+    from app.models.enums import DataSourceType, SourceStatus
+
+    container = tmp_path / "cfg1"
+    container.mkdir()
+    (container / "cfg1-json.log").write_bytes(
+        _entry("2026-06-01 10:00:00 ERROR fallback\n")
+    )
+    settings = get_settings()
+    monkeypatch.setattr(settings, "docker_log_dir", tmp_path)
+
+    source = DataSource(
+        project_id=uuid.uuid4(),
+        name="d",
+        source_type=DataSourceType.DOCKER_JSON_FILE,
+        config_json="{}",  # 未指定 container_log_dir
+        status=SourceStatus.ACTIVE,
+        created_by=uuid.uuid4(),
+    )
+    source.id = uuid.uuid4()  # type: ignore[attr-defined]
+    sink = RecordingSink()
+    collector = DockerJsonCollector(
+        FakeDb(), source=source, sink=sink, allowlist=[str(tmp_path)]  # type: ignore[arg-type]
+    )
+    results = collector.collect()
+    assert len(results) == 1
+    assert results[0].events_emitted == 1

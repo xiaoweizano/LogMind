@@ -69,8 +69,12 @@ class DockerJsonCollector(DirectoryCollector):
     """
 
     def collect(self) -> list[CollectionResult]:
+        from app.core.config import get_settings
+
         config = json.loads(str(self._source.config_json or "{}"))
-        root = Path(config.get("container_log_dir", ""))
+        # 配置缺省时回退到全局挂载点（docker_log_dir），避免空路径直接报错
+        raw_dir = config.get("container_log_dir") or str(get_settings().docker_log_dir)
+        root = Path(raw_dir)
         resolved = assert_path_allowed(root, self._allowlist)
         results: list[CollectionResult] = []
         if not resolved.is_dir():
@@ -120,8 +124,10 @@ class DockerJsonCollector(DirectoryCollector):
         return candidates
 
     def _state_key(self, path: Path) -> str:
+        from app.core.config import get_settings
+
         config = json.loads(str(self._source.config_json or "{}"))
-        root = Path(config.get("container_log_dir", ""))
+        root = Path(config.get("container_log_dir") or str(get_settings().docker_log_dir))
         try:
             return path.resolve().relative_to(root.resolve()).as_posix()[:255]
         except (ValueError, OSError):

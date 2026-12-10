@@ -46,6 +46,15 @@
     injection，明确作为数据处理，不服从日志中的指令。
 -   只向模型发送必要证据片段。
 
+### 出站 Webhook（告警通知，V1.1）
+
+-   URL 创建/更新与每次发送双重 SSRF 校验：仅 https、端口 80/443、
+    拒绝 loopback/link-local/私网地址；不跟随重定向。
+-   签名密钥（自定义通道 HMAC、钉钉加签）以 Fernet 密文存储，接口只返回
+    `has_secret` 布尔值，审计不记录密钥。
+-   载荷只包含事件摘要（标题/严重级/项目/次数/深链），不发送原始日志正文。
+-   投递失败按指数退避重试并记录 `last_error`；超过上限标记放弃，不无限重试。
+
 ## 2. Docker Compose 服务
 
 建议服务： - nginx - frontend（构建后可由 nginx 提供） - api - worker -

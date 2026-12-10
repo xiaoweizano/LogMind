@@ -12,6 +12,7 @@ Deterministic rules and statistics never depend on AI; AI only advises — it ne
 
 **File ingestion & continuous collection**
 
+- Collection source types: allowlisted directory (optionally recursive), single-file tail (5s fast poll), and Docker `json-file` container logs (read-only host mount); watch start/stop takes effect in the scheduler
 - Chunked resumable upload; single-file test target of 10 GB; safe archive extraction (`.zip` / `.tar.gz`) with member-count, per-file size, total-size, compression-ratio and path guards (Zip Slip / zip-bomb protection)
 - Server-side allowlisted directory scan and continuous watch; append offsets are checkpointed and resume without duplicates after restart
 - logrotate-aware: rename and copy-truncate rotation, compressed archives consumed exactly once, device:inode-based file identity prevents re-ingestion
@@ -46,8 +47,17 @@ Deterministic rules and statistics never depend on AI; AI only advises — it ne
 - Follow-up conversations with a bounded context window; SSRF guards on every outbound provider call (scheme/port/private-IP checks, redirects disabled)
 - AI output can never trigger command execution, auto-remediation, or tool calls
 
-**Reports & dashboard**
+**Anomaly notifications (webhooks)**
 
+- Project-level channels for Slack, WeCom, DingTalk, Feishu, or a custom endpoint (HMAC-SHA256 signed)
+- Notifies on newly created anomaly groups / incidents; a transactional outbox with a unique dedup key guarantees each event is delivered once
+- Delivery state machine: exponential backoff retry, give-up cap, per-channel last-error surfaced in the UI; payloads carry summary + deep link only — never raw log bodies
+- URLs go through the same SSRF guard as AI providers (https, port 80/443, private IPs rejected), signing secrets are encrypted at rest and never returned
+
+**Export & dashboard**
+
+- Search results exported as CSV / JSONL: the server pages through the cursor until a row cap (default 100k) and streams the file; CSV cells are formula-injection hardened
+- Workbench panels customisable per user and project (persisted server-side): reorder/hide panels, pick widths, and add custom-query panels
 - Workbench dashboard with a system health card (component status & latency, RSS, disk usage, queue depth, request error rate, 24h AI usage — System Admin only)
 - Report snapshots exported as HTML / PDF / JSON / CSV, with server-side download permission checks
 - Dedicated task list page for import/collection job status

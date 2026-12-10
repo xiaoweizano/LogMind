@@ -74,7 +74,8 @@ def _clean_tables(pg_engine: Engine) -> None:
                 " task_batches, task_checkpoints, ingestion_tasks, file_generations,"
                 " log_files, upload_sessions, data_sources, incident_events, incidents,"
                 " anomaly_groups, detection_rules, ai_analyses, ai_provider_configs,"
-                " collection_pending_blocks"
+                " collection_pending_blocks, notification_outbox, notification_channels,"
+                " dashboard_layouts"
                 " RESTART IDENTITY CASCADE"
             )
         )

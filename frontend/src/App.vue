@@ -145,6 +145,11 @@ function onUserCommand(command: string): void {
         >数据源</router-link>
         <router-link
           v-if="auth.currentProjectId"
+          to="/notifications"
+          class="header-link"
+        >通知</router-link>
+        <router-link
+          v-if="auth.currentProjectId"
           to="/rules"
           class="header-link"
         >规则</router-link>

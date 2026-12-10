@@ -95,6 +95,10 @@ class Settings(BaseSettings):
     # 登录 IP 维度限速（次/分钟/IP）
     login_ip_rate_per_min: int = 60
 
+    # 告警通知（Webhook 投递）
+    notification_max_attempts: int = 5
+    notification_timeout_seconds: float = 10.0
+
     # 磁盘水位保护（ACCEPTANCE §4：磁盘接近满时暂停接收）：剩余空间低于该值拒绝新上传
     min_free_disk_bytes: int = 2 * 1024 * 1024 * 1024  # 2 GiB
 

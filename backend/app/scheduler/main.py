@@ -104,6 +104,13 @@ def ensure_search_retention() -> None:
         apply_ism_policy(hot_days=hot, delete_days=settings.event_retention_days)
 
 
+def sweep_notifications() -> int:
+    """重投到期未送达的通知（broker 丢失/worker 崩溃兜底）。"""
+    from app.services.notifications.service import sweep_pending_notifications
+
+    return sweep_pending_notifications()
+
+
 def sweep_reconciliation() -> int:
     """补偿 OpenSearch 降级期间遗漏的批次（CH/OS 任一不可用时自动跳过本轮）。"""
     from app.db.postgres import session_scope
@@ -139,6 +146,10 @@ def run_forever(interval_seconds: float = HEARTBEAT_INTERVAL_SECONDS) -> None:
             sweep_reconciliation()
         except Exception:
             logger.exception("reconciliation sweep failed")
+        try:
+            sweep_notifications()
+        except Exception:
+            logger.exception("notification sweep failed")
         try:
             sweep_retention()
         except Exception:

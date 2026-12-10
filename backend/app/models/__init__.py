@@ -5,6 +5,7 @@ from app.models.audit import AuditLog
 from app.models.base import Base
 from app.models.collection import CollectionOffset, ScanAllowlist
 from app.models.collection_pending import CollectionPendingBlock
+from app.models.dashboard import DashboardLayout
 from app.models.detection import (
     AnomalyGroup,
     DetectionRule,
@@ -13,6 +14,7 @@ from app.models.detection import (
 )
 from app.models.files import DataSource, FileGeneration, IngestionTask, LogFile, UploadSession
 from app.models.ingestion import TaskBatch, TaskCheckpoint
+from app.models.notification import NotificationChannel, NotificationOutbox
 from app.models.project import Project, ProjectMember, Workspace
 from app.models.report import Report
 from app.models.user import AuthSession, User
@@ -26,6 +28,7 @@ __all__ = [
     "Base",
     "CollectionPendingBlock",
     "CollectionOffset",
+    "DashboardLayout",
     "DataSource",
     "DetectionRule",
     "FileGeneration",
@@ -33,6 +36,8 @@ __all__ = [
     "Incident",
     "IncidentEvent",
     "LogFile",
+    "NotificationChannel",
+    "NotificationOutbox",
     "Project",
     "ProjectMember",
     "Report",

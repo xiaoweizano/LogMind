@@ -8,6 +8,7 @@ const FilesView = () => import("@/views/FilesView.vue");
 const HomeView = () => import("@/views/HomeView.vue");
 const LoginView = () => import("@/views/LoginView.vue");
 const LogsExplorerView = () => import("@/views/LogsExplorerView.vue");
+const NotificationSettingsView = () => import("@/views/NotificationSettingsView.vue");
 const ProjectMembersView = () => import("@/views/ProjectMembersView.vue");
 const AuditLogView = () => import("@/views/AuditLogView.vue");
 const ProjectsView = () => import("@/views/ProjectsView.vue");
@@ -41,6 +42,7 @@ const router = createRouter({
     { path: "/ai", name: "ai", component: AiView },
     { path: "/reports", name: "reports", component: ReportsView },
     { path: "/sources", name: "sources", component: SourcesView },
+    { path: "/notifications", name: "notifications", component: NotificationSettingsView },
     { path: "/rules", name: "rules", component: RulesView },
     { path: "/projects", name: "projects", component: ProjectsView },
     {

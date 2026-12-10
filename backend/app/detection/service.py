@@ -21,6 +21,7 @@ from app.models import (
     DetectionRule,
     Incident,
     IncidentEvent,
+    Project,
 )
 from app.models.detection import (
     AnomalyStatus,
@@ -68,6 +69,7 @@ def analyze_events(
     if rules is None:
         rules = load_rules(db, project_id)
     now = datetime.now(UTC)
+    new_group_ids: list[UUID] = []
 
     # 1) 规则匹配 → 按规则聚组
     rule_hits: dict[str, dict] = {}
@@ -136,6 +138,7 @@ def analyze_events(
             )
             db.add(group)
             db.flush()
+            new_group_ids.append(group.id)
             return group
         existing.last_seen_at = max(existing.last_seen_at, last_seen)
         existing.occurrence_count += len(event_times)
@@ -221,14 +224,95 @@ def analyze_events(
     db.commit()
 
     # 4) 启发式关联：窗口内重叠的 open 异常组 → 归并为一个 Incident
-    incident_count = correlate_groups(db, project_id=project_id, window=CORRELATION_WINDOW)
-    stats["incidents"] = incident_count
+    incident_ids = correlate_groups(
+        db, project_id=project_id, window=CORRELATION_WINDOW
+    )
+    stats["incidents"] = len(incident_ids)
     db.commit()
+
+    _queue_notifications(
+        db, project_id=project_id, group_ids=new_group_ids, incident_ids=incident_ids
+    )
     return stats
 
 
-def correlate_groups(db: Session, *, project_id: UUID, window: timedelta) -> int:
-    """把时间窗重叠的 open 异常组归并为 Incident（启发式，relation 标注推断依据）。"""
+def _queue_notifications(
+    db: Session,
+    *,
+    project_id: UUID,
+    group_ids: list[UUID],
+    incident_ids: list[UUID],
+) -> None:
+    """检测事务提交后写通知 outbox（独立事务，失败不影响检测结果）。"""
+    if not group_ids and not incident_ids:
+        return
+    try:
+        from app.models.notification import NotificationEventType
+        from app.services.notifications.service import build_payload, plan_notifications
+
+        project_name = db.execute(
+            select(Project.name).where(Project.id == project_id)
+        ).scalar_one_or_none() or str(project_id)
+        if group_ids:
+            groups = db.execute(
+                select(AnomalyGroup).where(AnomalyGroup.id.in_(group_ids))
+            ).scalars().all()
+            for group in groups:
+                plan_notifications(
+                    db,
+                    project_id=project_id,
+                    event_type=NotificationEventType.ANOMALY_GROUP_CREATED,
+                    resource_id=group.id,
+                    severity=group.severity.value,
+                    payload=build_payload(
+                        event_type=NotificationEventType.ANOMALY_GROUP_CREATED.value,
+                        title=group.title,
+                        severity=group.severity.value,
+                        project_id=project_id,
+                        project_name=project_name,
+                        occurrence_count=group.occurrence_count,
+                        deep_link=f"/anomalies?group={group.id}",
+                    ),
+                )
+        if incident_ids:
+            incidents = db.execute(
+                select(Incident).where(Incident.id.in_(incident_ids))
+            ).scalars().all()
+            for incident in incidents:
+                plan_notifications(
+                    db,
+                    project_id=project_id,
+                    event_type=NotificationEventType.INCIDENT_CREATED,
+                    resource_id=incident.id,
+                    severity=incident.severity.value,
+                    payload=build_payload(
+                        event_type=NotificationEventType.INCIDENT_CREATED.value,
+                        title=incident.title,
+                        severity=incident.severity.value,
+                        project_id=project_id,
+                        project_name=project_name,
+                        occurrence_count=len(incident_ids),
+                        deep_link=f"/anomalies?incident={incident.id}",
+                    ),
+                )
+        db.commit()
+    except Exception:
+        logger.exception("failed to queue notifications")
+        db.rollback()
+        return
+    try:
+        from app.services.notifications.service import enqueue_pending
+
+        enqueue_pending(db)
+    except Exception:
+        logger.exception("failed to enqueue notifications; scheduler will retry")
+
+
+def correlate_groups(db: Session, *, project_id: UUID, window: timedelta) -> list[UUID]:
+    """把时间窗重叠的 open 异常组归并为 Incident（启发式，relation 标注推断依据）。
+
+    返回本次新建的 Incident ID 列表（供通知 outbox 使用）。
+    """
     groups = db.execute(
         select(AnomalyGroup).where(
             AnomalyGroup.project_id == project_id,
@@ -237,7 +321,7 @@ def correlate_groups(db: Session, *, project_id: UUID, window: timedelta) -> int
         )
     ).scalars().all()
     if len(groups) < 2:
-        return 0
+        return []
     # 按时间排序做窗口聚类
     ordered = sorted(groups, key=lambda g: g.first_seen_at)
     clusters: list[list[AnomalyGroup]] = []
@@ -253,7 +337,7 @@ def correlate_groups(db: Session, *, project_id: UUID, window: timedelta) -> int
             current_end = group.last_seen_at
     clusters.append(current)
 
-    created = 0
+    created: list[UUID] = []
     for cluster in clusters:
         if len(cluster) < 2:
             continue
@@ -293,7 +377,7 @@ def correlate_groups(db: Session, *, project_id: UUID, window: timedelta) -> int
                     confidence_label="low",
                 )
             )
-        created += 1
+        created.append(incident.id)
     return created
 
 

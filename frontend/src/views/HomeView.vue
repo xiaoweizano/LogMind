@@ -1,16 +1,5 @@
 <script setup lang="ts">
-import {
-  ElAlert,
-  ElButton,
-  ElInput,
-  ElMessage,
-  ElOption,
-  ElSelect,
-  ElSkeleton,
-  ElTable,
-  ElTableColumn,
-  ElTag,
-} from "element-plus";
+import { ElAlert, ElButton, ElMessage, ElOption, ElSelect, ElSkeleton } from "element-plus";
 import { computed, onMounted, ref } from "vue";
 import { ApiError } from "@/api/client";
 import { getDashboard, getDashboardLayout, queryPanelData, saveDashboardLayout } from "@/api/reports";
@@ -20,6 +9,12 @@ import type { SystemMetrics } from "@/api/metrics";
 import { getHealth } from "@/api/health";
 import type { HealthResponse } from "@/types/api";
 import { useAuthStore } from "@/stores/auth";
+import CountsPanel from "@/components/dashboard/CountsPanel.vue";
+import CustomQueryPanel from "@/components/dashboard/CustomQueryPanel.vue";
+import HealthPanel from "@/components/dashboard/HealthPanel.vue";
+import TasksPanel from "@/components/dashboard/TasksPanel.vue";
+import TotalsPanel from "@/components/dashboard/TotalsPanel.vue";
+import TrendPanel from "@/components/dashboard/TrendPanel.vue";
 
 const auth = useAuthStore();
 const dashboard = ref<DashboardData | null>(null);
@@ -129,11 +124,6 @@ async function refresh(): Promise<void> {
     loading.value = false;
   }
 }
-
-const maxTrend = (): number => {
-  const counts = dashboard.value?.trend.map((t) => t.count) ?? [1];
-  return Math.max(...counts, 1);
-};
 
 // ---- 布局编辑 ----
 function startEdit(): void {
@@ -350,258 +340,36 @@ onMounted(() => {
             class="panel"
             :class="`panel-${panel.size}`"
           >
-            <template v-if="panel.panel === 'totals'">
-              <div class="cards">
-                <div class="card">
-                  <div class="card-num">
-                    {{ dashboard.totals.total ?? 0 }}
-                  </div>
-                  <div class="card-label">
-                    近 24h 事件
-                  </div>
-                </div>
-                <div class="card">
-                  <div class="card-num error">
-                    {{ dashboard.totals.error ?? 0 }}
-                  </div>
-                  <div class="card-label">
-                    错误
-                  </div>
-                </div>
-                <div class="card">
-                  <div class="card-num warn">
-                    {{ dashboard.totals.warning ?? 0 }}
-                  </div>
-                  <div class="card-label">
-                    警告
-                  </div>
-                </div>
-              </div>
-            </template>
-
-            <template v-else-if="panel.panel === 'counts'">
-              <div class="cards">
-                <div class="card">
-                  <div class="card-num">
-                    {{ dashboard.open_anomalies }}
-                  </div>
-                  <div class="card-label">
-                    待处理异常组
-                  </div>
-                </div>
-                <div class="card">
-                  <div class="card-num">
-                    {{ dashboard.open_incidents }}
-                  </div>
-                  <div class="card-label">
-                    待处理问题
-                  </div>
-                </div>
-                <div class="card">
-                  <div class="card-num">
-                    {{ dashboard.queued_tasks }}
-                  </div>
-                  <div class="card-label">
-                    排队任务
-                  </div>
-                </div>
-              </div>
-            </template>
-
-            <template v-else-if="panel.panel === 'trend'">
-              <h3>事件趋势（小时）</h3>
-              <div class="trend">
-                <div
-                  v-for="point in dashboard.trend"
-                  :key="point.bucket"
-                  class="trend-bar"
-                  :title="`${point.bucket}: ${point.count}`"
-                  :style="{ height: `${Math.round((point.count / maxTrend()) * 100)}%` }"
-                />
-                <span
-                  v-if="dashboard.trend.length === 0"
-                  class="meta"
-                >窗口内无事件</span>
-              </div>
-            </template>
-
-            <template v-else-if="panel.panel === 'tasks'">
-              <h3>最近导入任务</h3>
-              <el-table
-                v-if="dashboard.recent_tasks.length"
-                :data="dashboard.recent_tasks"
-                size="small"
-              >
-                <el-table-column
-                  prop="id"
-                  label="任务"
-                  min-width="220"
-                />
-                <el-table-column
-                  prop="status"
-                  label="状态"
-                  width="110"
-                />
-                <el-table-column
-                  prop="events_written"
-                  label="写入事件"
-                  width="110"
-                />
-              </el-table>
-              <p
-                v-else
-                class="meta"
-              >
-                暂无导入任务
-              </p>
-            </template>
-
-            <template v-else-if="panel.panel === 'health'">
-              <h3>系统健康（管理员）</h3>
-              <div class="health-cards">
-                <div
-                  v-if="health"
-                  class="health-card"
-                >
-                  <div class="health-title">
-                    <el-tag
-                      :type="health.status === 'ok' ? 'success' : 'danger'"
-                      size="small"
-                    >
-                      {{ health.status === "ok" ? "全部正常" : "部分降级" }}
-                    </el-tag>
-                  </div>
-                  <ul class="health-list">
-                    <li
-                      v-for="(component, name) in health.components"
-                      :key="name"
-                    >
-                      {{ name }}：
-                      <span :class="component.status === 'ok' ? 'ok' : 'bad'">
-                        {{ component.status === "ok" ? "正常" : "不可用" }}
-                      </span>
-                      <span
-                        v-if="component.latency_ms !== null"
-                        class="meta"
-                      >
-                        （{{ component.latency_ms }}ms）
-                      </span>
-                    </li>
-                  </ul>
-                </div>
-                <div
-                  v-if="metrics"
-                  class="health-card"
-                >
-                  <div class="health-title">
-                    资源
-                  </div>
-                  <ul class="health-list">
-                    <li>API 进程 RSS：{{ metrics.process.rss_mb ?? "—" }} MB</li>
-                    <li>数据盘剩余：{{ metrics.disk.free_gb ?? "—" }} / {{ metrics.disk.total_gb ?? "—" }} GB</li>
-                    <li>
-                      队列深度：
-                      {{ typeof metrics.celery_queue_depth === "number" ? metrics.celery_queue_depth : "不可用" }}
-                    </li>
-                    <li>
-                      请求：{{ metrics.requests.total }} 次 · 错误率
-                      {{ (metrics.requests.error_rate * 100).toFixed(2) }}% · 平均
-                      {{ metrics.requests.latency_avg_ms }}ms
-                    </li>
-                    <li v-if="metrics.scheduler">
-                      调度器：
-                      <span
-                        :class="metrics.scheduler.stale ? 'bad' : 'ok'"
-                      >{{ metrics.scheduler.stale ? "停摆" : "正常" }}</span>
-                      <span
-                        v-if="metrics.scheduler.age_seconds !== null && metrics.scheduler.age_seconds !== undefined"
-                        class="meta"
-                      >
-                        （{{ metrics.scheduler.age_seconds }}s 前）
-                      </span>
-                    </li>
-                    <li v-if="metrics.data_sources">
-                      数据源：
-                      <span
-                        v-for="(count, key) in metrics.data_sources"
-                        :key="key"
-                      >{{ key }}={{ count }} </span>
-                    </li>
-                    <li v-if="metrics.notifications">
-                      通知投递：
-                      <span
-                        v-for="(count, key) in metrics.notifications"
-                        :key="key"
-                      >{{ key }}={{ count }} </span>
-                    </li>
-                  </ul>
-                </div>
-              </div>
-            </template>
-
-            <template v-else-if="panel.panel === 'custom_query'">
-              <h3>{{ panel.title || "自定义查询" }}</h3>
-              <div class="custom-query-bar">
-                <el-input
-                  size="small"
-                  placeholder="level:ERROR service:pay"
-                  :model-value="panel.query ?? ''"
-                  @update:model-value="(v: string) => editQuery(index, v)"
-                />
-                <el-button
-                  size="small"
-                  :disabled="!panel.query"
-                  @click="loadPanelData(panel.query)"
-                >
-                  刷新
-                </el-button>
-                <el-button
-                  size="small"
-                  @click="applyQuery(index)"
-                >
-                  应用
-                </el-button>
-              </div>
-              <el-skeleton
-                v-if="panel.query && panelData[panel.query]?.loading"
-                :rows="2"
-                animated
-              />
-              <el-alert
-                v-else-if="panel.query && panelData[panel.query]?.error"
-                type="error"
-                :title="panelData[panel.query]?.error ?? ''"
-                :closable="false"
-                show-icon
-              />
-              <el-table
-                v-else-if="panel.query && panelData[panel.query]?.events.length"
-                :data="panelData[panel.query]?.events ?? []"
-                size="small"
-              >
-                <el-table-column
-                  prop="level"
-                  label="级别"
-                  width="90"
-                />
-                <el-table-column
-                  prop="message"
-                  label="消息"
-                />
-              </el-table>
-              <p
-                v-else-if="panel.query"
-                class="meta"
-              >
-                近 24 小时无命中
-              </p>
-              <p
-                v-else
-                class="meta"
-              >
-                输入查询条件后点击「应用」，保存布局会记住查询。
-              </p>
-            </template>
+            <TotalsPanel
+              v-if="panel.panel === 'totals'"
+              :dashboard="dashboard"
+            />
+            <CountsPanel
+              v-else-if="panel.panel === 'counts'"
+              :dashboard="dashboard"
+            />
+            <TrendPanel
+              v-else-if="panel.panel === 'trend'"
+              :dashboard="dashboard"
+            />
+            <TasksPanel
+              v-else-if="panel.panel === 'tasks'"
+              :dashboard="dashboard"
+            />
+            <HealthPanel
+              v-else-if="panel.panel === 'health'"
+              :health="health"
+              :metrics="metrics"
+            />
+            <CustomQueryPanel
+              v-else-if="panel.panel === 'custom_query'"
+              :panel="panel"
+              :data="panelData[panel.query ?? '']"
+              :draft-query="queryDrafts[index] ?? panel.query ?? ''"
+              @edit-query="(v: string) => editQuery(index, v)"
+              @refresh="loadPanelData(panel.query)"
+              @apply="applyQuery(index)"
+            />
           </div>
         </template>
       </div>
@@ -667,89 +435,6 @@ onMounted(() => {
 
 @media (max-width: 900px) {
   .panel-sm, .panel-md, .panel-lg { grid-column: span 12; }
-}
-
-.custom-query-bar {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin-bottom: 8px;
-}
-
-.health-cards {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.health-card {
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 6px;
-  padding: 12px 16px;
-  min-width: 280px;
-}
-
-.health-title {
-  font-weight: 600;
-  margin-bottom: 6px;
-}
-
-.health-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  font-size: 12px;
-  color: var(--el-text-color-regular);
-}
-
-.health-list li {
-  padding: 2px 0;
-}
-
-.ok { color: var(--el-color-success); }
-.bad { color: var(--el-color-danger); }
-
-.cards {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.card {
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 6px;
-  padding: 12px 20px;
-  min-width: 130px;
-}
-
-.card-num {
-  font-size: 26px;
-  font-weight: 600;
-}
-
-.card-num.error { color: var(--el-color-danger); }
-.card-num.warn { color: var(--el-color-warning); }
-
-.card-label {
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-}
-
-.trend {
-  display: flex;
-  align-items: flex-end;
-  gap: 3px;
-  height: 100px;
-  padding: 8px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 4px;
-  overflow-x: auto;
-}
-
-.trend-bar {
-  min-width: 8px;
-  background: var(--el-color-primary);
-  border-radius: 2px 2px 0 0;
 }
 
 .meta {

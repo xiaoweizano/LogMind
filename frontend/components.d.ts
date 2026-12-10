@@ -12,11 +12,17 @@ export {}
 declare module 'vue' {
   export interface GlobalComponents {
     ChangePasswordDialog: typeof import('./src/components/ChangePasswordDialog.vue')['default']
+    CountsPanel: typeof import('./src/components/dashboard/CountsPanel.vue')['default']
+    CustomQueryPanel: typeof import('./src/components/dashboard/CustomQueryPanel.vue')['default']
     ElContainer: typeof import('element-plus/es')['ElContainer']
     ElHeader: typeof import('element-plus/es')['ElHeader']
     ElMain: typeof import('element-plus/es')['ElMain']
     ElProgress: typeof import('element-plus/es')['ElProgress']
+    HealthPanel: typeof import('./src/components/dashboard/HealthPanel.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
+    TasksPanel: typeof import('./src/components/dashboard/TasksPanel.vue')['default']
+    TotalsPanel: typeof import('./src/components/dashboard/TotalsPanel.vue')['default']
+    TrendPanel: typeof import('./src/components/dashboard/TrendPanel.vue')['default']
   }
 }

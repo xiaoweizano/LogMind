@@ -132,6 +132,37 @@ def collect_metrics(db: Any, *, data_dir: Any) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001
         result["disk"] = {"error": type(exc).__name__}
 
+    # 采集类数据源状态（active/disabled 计数）与最近错误（V1.1）
+    try:
+        from sqlalchemy import func, select
+
+        from app.models import DataSource
+
+        rows = db.execute(
+            select(DataSource.source_type, DataSource.status, func.count())
+            .group_by(DataSource.source_type, DataSource.status)
+        ).all()
+        result["data_sources"] = {
+            f"{str(row[0])}:{str(row[1])}": int(row[2]) for row in rows
+        }
+    except Exception as exc:  # noqa: BLE001
+        result["data_sources"] = {"error": type(exc).__name__}
+
+    # 告警通知投递积压（pending / gave_up）
+    try:
+        from sqlalchemy import func, select
+
+        from app.models import NotificationOutbox
+
+        rows = db.execute(
+            select(NotificationOutbox.status, func.count()).group_by(
+                NotificationOutbox.status
+            )
+        ).all()
+        result["notifications"] = {str(row[0]): int(row[1]) for row in rows}
+    except Exception as exc:  # noqa: BLE001
+        result["notifications"] = {"error": type(exc).__name__}
+
     # AI 用量（近 24h）
     try:
         from datetime import UTC, datetime, timedelta

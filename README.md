@@ -12,7 +12,8 @@ Deterministic rules and statistics never depend on AI; AI only advises — it ne
 
 **File ingestion & continuous collection**
 
-- Collection source types: allowlisted directory (optionally recursive), single-file tail (5s fast poll), and Docker `json-file` container logs (read-only host mount); watch start/stop takes effect in the scheduler
+- Collection source types: allowlisted directory (optionally recursive), single-file tail (5s fast poll), and Docker `json-file` container logs (read-only host mount, with optional read-only `docker.sock` container discovery); watch start/stop takes effect in the scheduler
+- Optional cross-batch multi-line continuation for continuously-written files (open stack blocks are checkpointed and resumed; off by default to avoid dangling events)
 - Chunked resumable upload; single-file test target of 10 GB; safe archive extraction (`.zip` / `.tar.gz`) with member-count, per-file size, total-size, compression-ratio and path guards (Zip Slip / zip-bomb protection)
 - Server-side allowlisted directory scan and continuous watch; append offsets are checkpointed and resume without duplicates after restart
 - logrotate-aware: rename and copy-truncate rotation, compressed archives consumed exactly once, device:inode-based file identity prevents re-ingestion
@@ -65,7 +66,7 @@ Deterministic rules and statistics never depend on AI; AI only advises — it ne
 **Platform & security**
 
 - Multi-user RBAC: System Admin / User globally; Project Admin / Analyst / Viewer per project — every query and download is authorized server-side, project-scoped
-- Session + CSRF protection, login lockout, per-IP rate limiting, password strength baseline, login audit with user-agent
+- Session + CSRF protection, login lockout, per-IP rate limiting (Redis-backed, in-process fallback), password strength baseline, login audit with user-agent
 - Full audit trail (time / action / result / resource / actor / IP) with a dedicated admin page and prefix filtering
 - CSV formula-injection protection in exports; disk watermark protection; CSP / Permissions-Policy headers at Nginx
 - Admin metrics endpoint (`/api/v1/admin/metrics`): request counts, error rates, latency buckets, task-state distribution, Celery queue depth, process RSS, data-disk usage, 24h AI usage — degraded fields are marked, not fatal

@@ -144,3 +144,109 @@ jobs:
         with:
           name: compose-logs
           path: compose-logs.txt
+
+  # 浏览器 E2E：起 dev 依赖（PG 容器 + 便携后端 + vite）+ 跑 Playwright 用例
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: logmind
+          POSTGRES_PASSWORD: ci-pass
+          POSTGRES_DB: logmind
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U logmind -d logmind"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      LOGMIND_APP_ENV: dev
+      LOGMIND_POSTGRES_HOST: 127.0.0.1
+      LOGMIND_POSTGRES_PORT: "5433"
+      LOGMIND_POSTGRES_USER: logmind
+      LOGMIND_POSTGRES_PASSWORD: ci-pass
+      LOGMIND_POSTGRES_DB: logmind
+      LOGMIND_DISPATCH_ENABLED: "false"
+      LOGMIND_DATA_DIR: ./.data-e2e
+      LOGMIND_SECRET_KEY: ci-e2e-secret-key-0123456789abcdef
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Backend deps
+        working-directory: backend
+        run: uv sync --default-index https://pypi.org/simple
+      - name: Migrate + bootstrap admin
+        working-directory: backend
+        # CLI 为交互式；非交互环境直接调用服务层（与 E2E 账号一致）
+        run: |
+          uv run alembic upgrade head
+          uv run python -c "
+          from app.db.postgres import session_scope
+          from app.services.auth.service import bootstrap_admin
+          with session_scope() as db:
+              bootstrap_admin(db, email='admin@test.local',
+                              password='Admin-pass-1234', display_name='系统管理员')
+          "
+      - name: Start API
+        working-directory: backend
+        run: |
+          nohup uv run uvicorn app.main:app --port 8000 > /tmp/api.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf http://localhost:8000/api/v1/health/live >/dev/null && exit 0
+            sleep 2
+          done
+          cat /tmp/api.log; exit 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Frontend deps + browsers
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Start vite
+        working-directory: frontend
+        run: |
+          nohup npm run dev -- --port 5173 > /tmp/vite.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf http://localhost:5173/ >/dev/null && exit 0
+            sleep 2
+          done
+          cat /tmp/vite.log; exit 1
+      - name: Playwright E2E
+        working-directory: frontend
+        run: npx playwright test
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: frontend/test-results/
+
+  # 性能冒烟（手动触发）：小样本生成 + 解析吞吐基准，结果入 artifact。
+  # 全量 10GB/并发/P95 指标需专用硬件，本 job 只保证工具链可运行并记录基线。
+  perf-smoke:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Backend deps
+        working-directory: backend
+        run: uv sync --default-index https://pypi.org/simple
+      - name: Throughput smoke (200 MiB deterministic sample)
+        working-directory: backend
+        run: |
+          uv run python tools/bench_throughput.py --size-mb 200 --seed 42 | tee perf-report.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: perf-smoke-report
+          path: backend/perf-report.txt

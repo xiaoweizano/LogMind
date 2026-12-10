@@ -222,3 +222,4 @@ cp .env.example .env && docker compose --env-file .env -f deploy/docker-compose.
   2026-12-08   文档    Claude Code  双语 README（README.md 默认英文 + README.zh-CN.md 中文，顶部互链），章节格式对齐 KnowGather 仓库（是什么/功能/技术栈/开发/数据存放位置/已知限制/免责声明/致谢/许可）
   2026-12-09   品牌    Claude Code  品牌视觉落地：Logo 资产（SVG 源 + favicon.ico/PNG/PWA/maskable）、主色改墨绿主题、页头/登录页/页脚品牌标识、site.webmanifest、报告 HTML 页头内联标记；新增 brand 单测 3、vitest 41
   2026-12-10   V1.1 扩展 Claude Code  四项新需求落地：①告警通知 Webhook（Slack/企业微信/钉钉/飞书/自定义 HMAC，事务性 outbox + 去重 + 退避重试）；②检索结果导出 CSV/JSONL（服务端分页循环流式下载、公式注入防护）；③工作台自定义面板（按 用户×项目 服务端保存布局、自定义查询面板）；④Docker json-file 与单文件 tail 采集（含 status 过滤修复、IP 限速配置修复）。迁移 0010。测试：pytest 239（+44）、vitest 57（+12）
+  2026-12-10   收尾    Claude Code  欠账清理：跨批堆栈续接（配置开关，默认关）/ 登录 IP 限速迁 Redis（失败熔断+进程内降级）/ Docker 容器发现（可选 docker.sock 只读）/ 指标新增数据源与通知积压 / CI 增 e2e 与 perf-smoke job / 移除 logout debug print；pytest 244、vitest 57

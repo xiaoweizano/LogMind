@@ -473,17 +473,24 @@ class DirectoryCollector:
             for done in assembler.add(raw_line):
                 emit_block(done.lines)
 
-        # 语义决策（诚实记录）：
-        # 单批读取到 EOF 时无法区分"完整单行事件"与"跨批堆栈的开头"。
-        # 若暂存等待续行，日志停止增长时最后一个事件会永久悬挂——比延迟更糟。
-        # 因此默认在 EOF 处 flush（事件不悬挂）；跨批续接通过
-        # MultilineAssembler.snapshot_open/restore_open 提供，供将来
-        # "已知文件持续写入"的采集模式叠加使用（见 ADR/状态文件）。
-        for done in assembler.flush():
-            emit_block(done.lines)
-        self._save_pending(state_key or path.name, generation, [])
+        # 跨批续接（可选，LOGMIND_COLLECTION_CROSS_BATCH_MULTILINE=1）：
+        # 对持续写入的文件，未闭合块（如跨批次中途轮转的堆栈）暂存到
+        # collection_pending_blocks，下一轮 restore_open 后继续拼接。默认关闭：
+        # EOF 即 flush，避免日志停止增长时最后一个事件永久悬挂。
+        from app.core.config import get_settings
+
+        cross_batch = get_settings().collection_cross_batch_multiline
+        if cross_batch:
+            self._save_pending(
+                state_key or path.name, generation, assembler.snapshot_open()
+            )
+        else:
+            for done in assembler.flush():
+                emit_block(done.lines)
+            self._save_pending(state_key or path.name, generation, [])
         if batch_rows:
             self._sink.write(batch_rows, batch_seq=int(time.time()))
+        # 注：pending 由调用方随 _upsert_state 一并提交
         return emitted, consumed_to
 
     def _load_pending(self, file_name: str, generation: int) -> list[dict]:

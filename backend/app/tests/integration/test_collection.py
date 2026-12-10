@@ -430,3 +430,47 @@ def test_create_docker_and_tail_sources_via_api(
     )
     assert stopped.status_code == 200
     assert stopped.json()["status"] == "disabled"
+
+
+def test_cross_batch_multiline_continuation(
+    client: TestClient, admin: dict, tmp_path: Path, monkeypatch
+) -> None:  # type: ignore[no-untyped-def]
+    """开启跨批续接后：第一批只留堆栈头，第二批的续行拼进同一事件。"""
+    monkeypatch.setenv("LOGMIND_COLLECTION_CROSS_BATCH_MULTILINE", "1")
+    from app.core.config import get_settings
+
+    get_settings.cache_clear()
+
+    from sqlalchemy import select
+
+    from app.models import User
+
+    me = client.get("/api/v1/auth/me").json()
+    project_id = me["memberships"][0]["project_id"]
+    root = tmp_path / "cross"
+    root.mkdir()
+    log = root / "app.log"
+    # 第一批：异常头 + 一行续行（尚未闭合）
+    log.write_bytes(
+        b"2026-12-02 10:00:00 ERROR com.x.Svc: boom\n    at com.x.Svc.run(Svc.java:10)\n"
+    )
+    sink1 = RecordingSink()
+    with session_scope() as db:
+        user = db.execute(select(User).where(User.email == "admin@test.local")).scalar_one()
+        collector, source = _collector(db, project_id, user.id, root, sink1)
+        r1 = collector.collect()
+    assert r1[0].events_emitted == 0  # 未闭合：不产出，暂存 pending
+    # 第二批：续行 + 新事件起始
+    with open(log, "ab") as f:
+        f.write(b"    at com.x.Svc.main(Svc.java:20)\n2026-12-02 10:00:01 INFO next\n")
+    sink2 = RecordingSink()
+    with session_scope() as db:
+        user = db.execute(select(User).where(User.email == "admin@test.local")).scalar_one()
+        collector, _ = _collector(db, project_id, user.id, root, sink2, source.id)
+        r2 = collector.collect()
+    assert r2[0].events_emitted >= 1
+    stack_msg = sink2.rows[0]["message"]
+    assert "boom" in stack_msg and "Svc.java:20" in stack_msg  # 跨批拼接成同一事件
+    # 恢复默认，避免影响其他用例
+    monkeypatch.setenv("LOGMIND_COLLECTION_CROSS_BATCH_MULTILINE", "0")
+    get_settings.cache_clear()

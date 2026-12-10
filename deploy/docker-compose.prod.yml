@@ -152,6 +152,8 @@ services:
       - rawdata:/var/lib/logmind
       # V1.1：Docker json-file 采集（只读；目录需管理员登记进 allowlist）
       - ${HOST_DOCKER_LOG_DIR:-/var/lib/docker/containers}:/host/docker/containers:ro
+      # 可选：容器发现（LOGMIND_DOCKER_DISCOVERY_ENABLED=1 时才使用；只读 socket）
+      - ${HOST_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock:ro
     command: python -m app.scheduler.main
     mem_limit: 512m
 

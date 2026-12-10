@@ -508,6 +508,20 @@ onMounted(() => {
                       {{ (metrics.requests.error_rate * 100).toFixed(2) }}% · 平均
                       {{ metrics.requests.latency_avg_ms }}ms
                     </li>
+                    <li v-if="metrics.data_sources">
+                      数据源：
+                      <span
+                        v-for="(count, key) in metrics.data_sources"
+                        :key="key"
+                      >{{ key }}={{ count }} </span>
+                    </li>
+                    <li v-if="metrics.notifications">
+                      通知投递：
+                      <span
+                        v-for="(count, key) in metrics.notifications"
+                        :key="key"
+                      >{{ key }}={{ count }} </span>
+                    </li>
                   </ul>
                 </div>
               </div>

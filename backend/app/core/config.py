@@ -102,6 +102,13 @@ class Settings(BaseSettings):
     # 采集扩展（V1.1）：Docker 容器日志目录（容器内挂载点）与 tail 轮询间隔
     docker_log_dir: Path = Path("/host/docker/containers")
     file_tail_poll_seconds: float = 5.0
+    # 跨采集批次的多行堆栈续接：默认关（EOF 即 flush 防悬挂）；对"持续写入"的
+    # 数据源可开启，未闭合块写入 collection_pending_blocks 供下一轮接续
+    collection_cross_batch_multiline: bool = False
+    # Docker 容器发现（可选）：挂载 docker.sock（:ro）后自动枚举容器的 json-file
+    # 日志路径；不挂载时仅能按目录扫描。显式开启以缩小权限面。
+    docker_discovery_enabled: bool = False
+    docker_socket_path: str = "/var/run/docker.sock"
 
     # 磁盘水位保护（ACCEPTANCE §4：磁盘接近满时暂停接收）：剩余空间低于该值拒绝新上传
     min_free_disk_bytes: int = 2 * 1024 * 1024 * 1024  # 2 GiB

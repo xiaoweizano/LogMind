@@ -82,12 +82,42 @@ class DockerJsonCollector(DirectoryCollector):
             candidates = [direct]
         else:
             candidates = sorted(resolved.glob(f"*/*{DOCKER_LOG_SUFFIX}"))
+        candidates = self._with_discovered(resolved, candidates)
         for path in candidates:
             try:
                 results.append(self._collect_file(path))
             except Exception:
                 logger.exception("docker collect failed for %s", path)
         return results
+
+    def _with_discovered(self, root: Path, candidates: list[Path]) -> list[Path]:
+        """开启容器发现时，把运行中容器的日志路径并入候选（去重）。"""
+        from app.core.config import get_settings
+
+        settings = get_settings()
+        if not settings.docker_discovery_enabled:
+            return candidates
+        from app.ingestion.docker_discovery import list_containers
+
+        try:
+            discovered = list_containers(
+                socket_path=settings.docker_socket_path,
+                log_dir=settings.docker_log_dir,
+            )
+        except Exception:
+            logger.warning("docker discovery failed; scanning directory only", exc_info=True)
+            return candidates
+        seen = {p.resolve() for p in candidates}
+        for container in discovered:
+            path = container.log_path
+            if path.is_file() and path.resolve() not in seen:
+                try:
+                    assert_path_allowed(path, self._allowlist)
+                except Exception:
+                    continue  # 未登记进 allowlist 的路径不采集
+                candidates.append(path)
+                seen.add(path.resolve())
+        return candidates
 
     def _state_key(self, path: Path) -> str:
         config = json.loads(str(self._source.config_json or "{}"))

@@ -12,7 +12,8 @@
 
 **文件接入与持续采集**
 
-- 采集源类型：allowlist 目录（支持递归）、单文件 tail（5 秒快轮询）、Docker `json-file` 容器日志（宿主只读挂载）；采集启停即时对 scheduler 生效
+- 采集源类型：allowlist 目录（支持递归）、单文件 tail（5 秒快轮询）、Docker `json-file` 容器日志（宿主只读挂载，可选只读 `docker.sock` 自动发现容器）；采集启停即时对 scheduler 生效
+- 可选跨采集批次的多行堆栈续接：未闭合堆栈块写入检查点并在下一轮拼接；默认关闭以避免事件悬挂
 - 分块断点续传上传；单文件测试目标 10 GB；压缩包（`.zip` / `.tar.gz`）安全解压，限制成员数量、单文件大小、解压总量、压缩比与路径（防 Zip Slip / Zip Bomb）
 - 服务端 allowlist 约束的目录扫描与持续监视；追加 offset 检查点化，重启后续采不重复
 - 感知 logrotate：rename 与 copy-truncate 两种轮转、压缩归档只消费一次、device:inode 文件身份防止重复导入

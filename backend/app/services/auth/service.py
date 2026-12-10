@@ -22,12 +22,38 @@ logger = logging.getLogger(__name__)
 
 GENERIC_LOGIN_ERROR = "邮箱或密码错误"
 
-# IP 维度限速（进程内；多实例部署时迁 Redis）。
-# 限速器按生效阈值缓存——配置值（LOGMIND_LOGIN_IP_RATE_PER_MIN）变化时重建；
-# 测试可用 set_ip_limit_for_test 覆盖（覆盖优先于配置）。
+# IP 维度限速：Redis INCR+EXPIRE 滑动窗口（多实例共享）；Redis 不可用时降级为
+# 进程内限速器（单实例语义，不因缓存故障拒绝登录；SECURITY_DEPLOYMENT §1）。
+# 测试可用 set_ip_limit_for_test 覆盖阈值（覆盖优先于配置）。
 _ip_limiter = QueryRateLimiter(per_minute=60)
 _ip_limiter_rate = 60
 _ip_limiter_override: int | None = None
+_IP_WINDOW_SECONDS = 60
+# Redis 熔断：连续失败后 60s 内直接走进程内，避免每次登录都等待连接超时
+_redis_unavailable_until: float = 0.0
+
+
+def _redis_rate_allow(key: str, per_minute: int) -> bool | None:
+    """Redis 计数；不可用返回 None（调用方降级到进程内）。"""
+    global _redis_unavailable_until
+    import time as _time
+
+    if _time.monotonic() < _redis_unavailable_until:
+        return None
+    try:
+        from app.db.redis_client import get_redis
+
+        client = get_redis()
+        bucket = f"logmind:ratelimit:login:{key}:{utc_now().strftime('%Y%m%d%H%M')}"
+        pipe = client.pipeline()
+        pipe.incr(bucket)
+        pipe.expire(bucket, _IP_WINDOW_SECONDS * 2)
+        count = int(pipe.execute()[0])
+        return count <= per_minute
+    except Exception:
+        _redis_unavailable_until = _time.monotonic() + _IP_WINDOW_SECONDS
+        logger.warning("redis rate limit unavailable; falling back to in-process", exc_info=True)
+        return None
 
 
 def login_ip_allowed(ip: str | None, per_minute: int) -> bool:
@@ -35,6 +61,9 @@ def login_ip_allowed(ip: str | None, per_minute: int) -> bool:
     if not ip:
         return True
     effective = _ip_limiter_override if _ip_limiter_override is not None else per_minute
+    from_redis = _redis_rate_allow(ip, effective)
+    if from_redis is not None:
+        return from_redis
     if effective != _ip_limiter_rate:
         _ip_limiter = QueryRateLimiter(per_minute=effective)
         _ip_limiter_rate = effective

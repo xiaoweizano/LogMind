@@ -20,6 +20,8 @@ export interface SystemMetrics {
     free_gb?: number;
     error?: string;
   };
+  data_sources?: Record<string, number | string>;
+  notifications?: Record<string, number | string>;
   ai_24h: {
     analyses?: number;
     tokens_input?: number;

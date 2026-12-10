@@ -22,7 +22,12 @@ from app.core.permissions import (
 )
 from app.ingestion.directory import PathNotAllowedError, assert_path_allowed
 from app.models import DataSource, ScanAllowlist
-from app.models.enums import DataSourceType, ProjectRole, SourceStatus
+from app.models.enums import (
+    COLLECTIBLE_SOURCE_TYPES,
+    DataSourceType,
+    ProjectRole,
+    SourceStatus,
+)
 from app.schemas.common import clamp_paging
 from app.services.audit.service import write_audit
 from app.storage.clickhouse_events import ClickHouseEventsSink
@@ -41,6 +46,21 @@ class DirectorySourceRequest(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     path: str = Field(min_length=1, max_length=500)
     pattern: str = Field(default="*.log", max_length=200)
+    recursive: bool = False
+
+
+class DockerSourceRequest(BaseModel):
+    """Docker json-file 容器日志：container_log_dir 为容器日志根目录或单容器目录。"""
+
+    name: str = Field(min_length=1, max_length=200)
+    container_log_dir: str = Field(min_length=1, max_length=500)
+
+
+class TailSourceRequest(BaseModel):
+    """单文件 tail（跟随）：只采集 path 指向的单个文件。"""
+
+    name: str = Field(min_length=1, max_length=200)
+    path: str = Field(min_length=1, max_length=500)
 
 
 class AllowlistRequest(BaseModel):
@@ -148,7 +168,9 @@ def create_directory_source(
         project_id=project_id,
         name=payload.name,
         source_type=DataSourceType.DIRECTORY,
-        config_json=json_mod.dumps({"path": payload.path, "pattern": payload.pattern}),
+        config_json=json_mod.dumps(
+            {"path": payload.path, "pattern": payload.pattern, "recursive": payload.recursive}
+        ),
         status=SourceStatus.ACTIVE,
         created_by=ctx.user.id,
     )
@@ -171,6 +193,99 @@ def create_directory_source(
         "source_type": source.source_type.value,
         "config": json_mod.loads(str(source.config_json)),
     }
+
+
+def _create_collection_source(
+    *,
+    project_id: UUID,
+    user_id: UUID,
+    name: str,
+    source_type: DataSourceType,
+    config: dict[str, Any],
+    request: Request,
+    db: DbSession,
+) -> dict[str, Any]:
+    import json as json_mod
+
+    source = DataSource(
+        project_id=project_id,
+        name=name,
+        source_type=source_type,
+        config_json=json_mod.dumps(config),
+        status=SourceStatus.ACTIVE,
+        created_by=user_id,
+    )
+    db.add(source)
+    db.flush()
+    write_audit(
+        db,
+        action="source.created",
+        actor_user_id=user_id,
+        project_id=project_id,
+        resource_type="data_source",
+        resource_id=str(source.id),
+        ip_address=client_ip(request),
+        metadata={"name": name, "type": source_type.value},
+    )
+    db.commit()
+    return {
+        "id": str(source.id),
+        "name": source.name,
+        "source_type": source.source_type.value,
+        "config": json_mod.loads(str(source.config_json)),
+        "status": source.status.value,
+    }
+
+
+@router.post("/projects/{project_id}/sources/docker", status_code=201)
+def create_docker_source(
+    project_id: UUID,
+    payload: DockerSourceRequest,
+    ctx: ProjectAnalystCtx,
+    db: DbSession,
+    request: Request,
+) -> dict[str, Any]:
+    allowlist = _load_allowlist(db)
+    try:
+        assert_path_allowed(Path(payload.container_log_dir), allowlist)
+    except PathNotAllowedError as exc:
+        raise AppError(ErrorCode.PERMISSION_DENIED, str(exc)) from exc
+    return _create_collection_source(
+        project_id=project_id,
+        user_id=ctx.user.id,
+        name=payload.name,
+        source_type=DataSourceType.DOCKER_JSON_FILE,
+        config={"container_log_dir": payload.container_log_dir},
+        request=request,
+        db=db,
+    )
+
+
+@router.post("/projects/{project_id}/sources/tail", status_code=201)
+def create_tail_source(
+    project_id: UUID,
+    payload: TailSourceRequest,
+    ctx: ProjectAnalystCtx,
+    db: DbSession,
+    request: Request,
+) -> dict[str, Any]:
+    allowlist = _load_allowlist(db)
+    resolved = Path(payload.path)
+    try:
+        resolved = assert_path_allowed(resolved, allowlist)
+    except PathNotAllowedError as exc:
+        raise AppError(ErrorCode.PERMISSION_DENIED, str(exc)) from exc
+    if not resolved.is_file():
+        raise AppError(ErrorCode.VALIDATION_ERROR, "tail 目标必须是已存在的文件")
+    return _create_collection_source(
+        project_id=project_id,
+        user_id=ctx.user.id,
+        name=payload.name,
+        source_type=DataSourceType.FILE_TAIL,
+        config={"path": str(resolved)},
+        request=request,
+        db=db,
+    )
 
 
 @router.get("/projects/{project_id}/sources")
@@ -218,14 +333,20 @@ def trigger_scan(
     source = _source_or_404(db, source_id)
     check = check_project_access(db, user, source.project_id, ProjectRole.ANALYST)
     del check
-    if source.source_type != DataSourceType.DIRECTORY:
-        raise AppError(ErrorCode.VALIDATION_ERROR, "仅目录数据源支持扫描")
+    if source.source_type not in COLLECTIBLE_SOURCE_TYPES:
+        raise AppError(ErrorCode.VALIDATION_ERROR, "仅采集类数据源支持扫描")
     allowlist = _load_allowlist(db)
     from app.ingestion.directory import DirectoryCollector
+    from app.ingestion.docker_json import DockerJsonCollector
 
-    collector = DirectoryCollector(
-        db, source=source, sink=ClickHouseEventsSink(), allowlist=allowlist
-    )
+    if source.source_type == DataSourceType.DOCKER_JSON_FILE:
+        collector: Any = DockerJsonCollector(
+            db, source=source, sink=ClickHouseEventsSink(), allowlist=allowlist
+        )
+    else:
+        collector = DirectoryCollector(
+            db, source=source, sink=ClickHouseEventsSink(), allowlist=allowlist
+        )
     try:
         results = collector.collect()
     except PathNotAllowedError as exc:

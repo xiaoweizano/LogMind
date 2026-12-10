@@ -225,7 +225,7 @@ def test_login_ip_rate_limit(client: TestClient, admin: dict) -> None:
         assert responses[1].status_code == 401
         assert responses[2].status_code == 429  # IP 维度触发
     finally:
-        set_ip_limit_for_test(60)
+        set_ip_limit_for_test(None)  # 恢复按配置值
 
 
 def _login(client: TestClient, email: str, password: str):  # type: ignore[no-untyped-def]

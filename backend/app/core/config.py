@@ -99,6 +99,10 @@ class Settings(BaseSettings):
     notification_max_attempts: int = 5
     notification_timeout_seconds: float = 10.0
 
+    # 采集扩展（V1.1）：Docker 容器日志目录（容器内挂载点）与 tail 轮询间隔
+    docker_log_dir: Path = Path("/host/docker/containers")
+    file_tail_poll_seconds: float = 5.0
+
     # 磁盘水位保护（ACCEPTANCE §4：磁盘接近满时暂停接收）：剩余空间低于该值拒绝新上传
     min_free_disk_bytes: int = 2 * 1024 * 1024 * 1024  # 2 GiB
 

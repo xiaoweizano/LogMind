@@ -148,6 +148,10 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    volumes:
+      - rawdata:/var/lib/logmind
+      # V1.1：Docker json-file 采集（只读；目录需管理员登记进 allowlist）
+      - ${HOST_DOCKER_LOG_DIR:-/var/lib/docker/containers}:/host/docker/containers:ro
     command: python -m app.scheduler.main
     mem_limit: 512m
 

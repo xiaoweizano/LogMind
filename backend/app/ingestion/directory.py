@@ -14,6 +14,7 @@ import fnmatch
 import logging
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -21,7 +22,7 @@ from sqlalchemy.orm import Session
 from app.ingestion.batching import EventsSink, make_event_id
 from app.ingestion.file_identity import stat_identity
 from app.models import CollectionOffset, DataSource, LogFile
-from app.models.enums import DataSourceType, FileStatus
+from app.models.enums import COLLECTIBLE_SOURCE_TYPES, DataSourceType, FileStatus, SourceStatus
 from app.normalization.line_splitter import RawLine
 from app.normalization.multiline import MultilineAssembler
 from app.parsers.registry import ParserRegistry
@@ -57,7 +58,11 @@ def _match(name: str, pattern: str) -> bool:
 
 
 class DirectoryCollector:
-    """单数据源的增量采集器。事件构造回调由调用方提供（写 CH + 位置字段）。"""
+    """单数据源的增量采集器。事件构造回调由调用方提供（写 CH + 位置字段）。
+
+    source_type=FILE_TAIL 时 config 形如 {"path": "/abs/file.log"}，只采集该文件
+    （与目录模式共用 offset/身份/轮转语义）。
+    """
 
     def __init__(
         self,
@@ -77,15 +82,30 @@ class DirectoryCollector:
 
         config_raw = self._source.config_json or "{}"
         config = json.loads(str(config_raw))
+        results: list[CollectionResult] = []
+        if self._source.source_type == DataSourceType.FILE_TAIL:
+            target = Path(config.get("path", ""))
+            resolved_file = assert_path_allowed(target, self._allowlist)
+            if not resolved_file.is_file():
+                logger.warning("collect: tail target missing %s", resolved_file)
+                return results
+            return [self._collect_file(resolved_file)]
+
         root = Path(config.get("path", ""))
         pattern = config.get("pattern", "*.log")
+        # 递归匹配（globs/ 配置）：默认只扫根目录一层
+        recursive = bool(config.get("recursive", False))
         resolved = assert_path_allowed(root, self._allowlist)
-        results: list[CollectionResult] = []
         if not resolved.is_dir():
             logger.warning("collect: root missing %s", resolved)
             return results
         archive_pattern = config.get("archive_pattern", "*.log.*.gz")
-        for entry in sorted(resolved.iterdir()):
+        entries = (
+            sorted(p for p in resolved.rglob("*") if p.is_file())
+            if recursive
+            else sorted(resolved.iterdir())
+        )
+        for entry in entries:
             if not entry.is_file():
                 continue
             if _match(entry.name, archive_pattern):
@@ -104,12 +124,15 @@ class DirectoryCollector:
 
     def _collect_file(self, path: Path) -> CollectionResult:
         identity = stat_identity(path)
-        # 轮转判定用稳定标识（device:inode），不含 size/mtime（每次追加都会变化）
+        # 轮转判定用稳定标识（device:inode），不含 size/mtime（每次追加都会变化）。
+        # 采集状态键 = 相对采集根的路径（目录模式下同名文件可能位于不同子目录；
+        # docker 模式由子类覆写 qualifier 区分容器）。
         stable_key = f"{identity.device_id}:{identity.inode}"
+        state_key = self._state_key(path)
         state = self._db.execute(
             select(CollectionOffset).where(
                 CollectionOffset.source_id == self._source.id,
-                CollectionOffset.file_name == path.name,
+                CollectionOffset.file_name == state_key,
             )
         ).scalar_one_or_none()
 
@@ -128,9 +151,13 @@ class DirectoryCollector:
                 offset = 0
                 rotated = True
 
-        log_file = self._ensure_log_file(path.name, stable_key, generation)
-        events, new_offset = self._read_new_lines(path, offset, generation, log_file)
-        self._upsert_state(path.name, generation, stable_key, new_offset)
+        log_file = self._ensure_log_file(
+            self._display_name(path), stable_key, generation
+        )
+        events, new_offset = self._read_new_lines(
+            path, offset, generation, log_file, state_key
+        )
+        self._upsert_state(state_key, generation, stable_key, new_offset)
         return CollectionResult(
             file_name=path.name,
             generation=generation,
@@ -138,6 +165,22 @@ class DirectoryCollector:
             new_offset=new_offset,
             rotated=rotated,
         )
+
+    def _state_key(self, path: Path) -> str:
+        """采集状态键：相对采集根路径；无法计算时退回文件名。"""
+        import json
+
+        config = json.loads(str(self._source.config_json or "{}"))
+        root = Path(config.get("path", ""))
+        try:
+            rel = path.resolve().relative_to(root.resolve())
+            return rel.as_posix()[:255]
+        except (ValueError, OSError):
+            return path.name[:255]
+
+    def _display_name(self, path: Path) -> str:
+        """LogFile 展示名：相对根路径（可读且跨子目录唯一）。"""
+        return self._state_key(path)
 
     def _ensure_log_file(
         self, file_name: str, identity_key: str, generation: int
@@ -202,10 +245,11 @@ class DirectoryCollector:
 
         settings = get_settings()
         identity = stat_identity(path)
+        state_key = self._state_key(path)
         state = self._db.execute(
             select(CollectionOffset).where(
                 CollectionOffset.source_id == self._source.id,
-                CollectionOffset.file_name == path.name,
+                CollectionOffset.file_name == state_key,
             )
         ).scalar_one_or_none()
         generation = 0
@@ -214,12 +258,15 @@ class DirectoryCollector:
             if state.offset >= identity.size_bytes:
                 return CollectionResult(path.name, state.generation, 0, state.offset, False)
             generation = state.generation
-        log_file = self._ensure_log_file(path.name, f"{identity.device_id}:{identity.inode}",
-                                         generation)
+        log_file = self._ensure_log_file(
+            self._display_name(path), f"{identity.device_id}:{identity.inode}", generation
+        )
         ingest_time = datetime.now(UTC)
         registry = ParserRegistry()
         batch_rows: list[dict] = []
         total_events = 0
+        # 多成员归档按成员大小错开逻辑偏移，避免成员间 event_id 冲突
+        member_base_offset = identity.size_bytes + 1
         extract_dir = self._archive_work_dir()
 
         def handle_text(text: str, logical_offset: int) -> None:
@@ -265,8 +312,8 @@ class DirectoryCollector:
             })
             total_events += 1
 
-        def consume_bytes(data: bytes) -> None:
-            offset = 0
+        def consume_bytes(data: bytes, base_offset: int = 0) -> None:
+            offset = base_offset
             for raw in data.split(b"\n"):
                 text = raw.decode("utf-8", errors="replace").rstrip("\r")
                 handle_text(text, offset)
@@ -281,29 +328,31 @@ class DirectoryCollector:
             consume_bytes(member.path.read_bytes())
             member.path.unlink(missing_ok=True)
         elif path.name.endswith(".zip"):
-            for m in archive_mod.extract_zip(
+            for idx, m in enumerate(archive_mod.extract_zip(
                 path, extract_dir,
                 max_members=settings.max_archive_members,
                 max_total_bytes=settings.max_archive_total_bytes,
                 max_member_bytes=settings.max_archive_member_bytes,
                 max_ratio=settings.max_archive_ratio,
-            ):
-                consume_bytes(m.path.read_bytes())
+            )):
+                member_offset = member_base_offset * idx
+                consume_bytes(m.path.read_bytes(), member_offset)
                 m.path.unlink(missing_ok=True)
         elif path.name.endswith((".tar.gz", ".tgz")):
-            for m in archive_mod.extract_targz(
+            for idx, m in enumerate(archive_mod.extract_targz(
                 path, extract_dir,
                 max_members=settings.max_archive_members,
                 max_total_bytes=settings.max_archive_total_bytes,
                 max_member_bytes=settings.max_archive_member_bytes,
                 max_ratio=settings.max_archive_ratio,
-            ):
-                consume_bytes(m.path.read_bytes())
+            )):
+                member_offset = member_base_offset * idx
+                consume_bytes(m.path.read_bytes(), member_offset)
                 m.path.unlink(missing_ok=True)
 
         if batch_rows:
             self._sink.write(batch_rows, batch_seq=int(time.time()))
-        self._upsert_state(path.name, generation, f"{identity.device_id}:{identity.inode}",
+        self._upsert_state(state_key, generation, f"{identity.device_id}:{identity.inode}",
                            identity.size_bytes)
         return CollectionResult(path.name, generation, total_events,
                                 identity.size_bytes, state is not None)
@@ -316,7 +365,12 @@ class DirectoryCollector:
         return d
 
     def _read_new_lines(
-        self, path: Path, offset: int, generation: int, log_file: LogFile
+        self,
+        path: Path,
+        offset: int,
+        generation: int,
+        log_file: LogFile,
+        state_key: str | None = None,
     ) -> tuple[int, int]:
         """读取 offset 之后的完整行；只推进到最后一个换行符。
 
@@ -344,7 +398,7 @@ class DirectoryCollector:
         registry = ParserRegistry()
         assembler = MultilineAssembler()
         # 跨批续接（可选）：仅当上一批显式留下 pending 时恢复
-        pending = self._load_pending(path.name, generation)
+        pending = self._load_pending(state_key or path.name, generation)
         if pending:
             assembler.restore_open(pending)
 
@@ -427,7 +481,7 @@ class DirectoryCollector:
         # "已知文件持续写入"的采集模式叠加使用（见 ADR/状态文件）。
         for done in assembler.flush():
             emit_block(done.lines)
-        self._save_pending(path.name, generation, [])
+        self._save_pending(state_key or path.name, generation, [])
         if batch_rows:
             self._sink.write(batch_rows, batch_seq=int(time.time()))
         return emitted, consumed_to
@@ -489,20 +543,43 @@ class DirectoryCollector:
         self._db.commit()
 
 
-def sweep_directory_sources(*, sink: EventsSink, allowlist: list[str]) -> int:
-    """扫描所有启用的 directory 数据源（scheduler 周期任务）。"""
+def sweep_collection_sources(
+    *,
+    sink: EventsSink,
+    allowlist: list[str],
+    source_types: tuple[str, ...] | None = None,
+) -> int:
+    """扫描所有启用的可采集数据源（scheduler 周期任务）。
+
+    directory 与 file_tail 共用 DirectoryCollector；docker_json_file 由
+    DockerJsonCollector 处理。只处理 status=active 的源（watch/stop 生效）。
+    """
     from app.db.postgres import session_scope
+    from app.ingestion.docker_json import DockerJsonCollector
 
     dispatched = 0
     with session_scope() as db:
+        types = (
+            [DataSourceType(t) for t in source_types]
+            if source_types is not None
+            else list(COLLECTIBLE_SOURCE_TYPES)
+        )
         sources = db.execute(
             select(DataSource).where(
-                DataSource.source_type == DataSourceType.DIRECTORY,
+                DataSource.source_type.in_(types),
+                DataSource.status == SourceStatus.ACTIVE,
             )
         ).scalars().all()
         for source in sources:
-            collector = DirectoryCollector(db, source=source, sink=sink, allowlist=allowlist)
             try:
+                if source.source_type == DataSourceType.DOCKER_JSON_FILE:
+                    collector: Any = DockerJsonCollector(
+                        db, source=source, sink=sink, allowlist=allowlist
+                    )
+                else:
+                    collector = DirectoryCollector(
+                        db, source=source, sink=sink, allowlist=allowlist
+                    )
                 results = collector.collect()
                 dispatched += 1
                 for r in results:
@@ -515,3 +592,8 @@ def sweep_directory_sources(*, sink: EventsSink, allowlist: list[str]) -> int:
             except Exception:
                 logger.exception("collect source %s failed", source.id)
     return dispatched
+
+
+def sweep_directory_sources(*, sink: EventsSink, allowlist: list[str]) -> int:
+    """兼容入口：全部采集类数据源。"""
+    return sweep_collection_sources(sink=sink, allowlist=allowlist)

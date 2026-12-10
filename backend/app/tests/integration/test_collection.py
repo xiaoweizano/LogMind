@@ -295,3 +295,138 @@ def test_archive_zip_bomb_guard(
         collector, _ = _collector(db, project_id, user.id, root, sink)
         collector.collect()
     assert sink.rows == []  # 被拒绝，未产生事件
+
+
+# ---- V1.1 扩展：文件 tail / Docker json-file / status 过滤 ----
+
+def _make_tail_source(db: Any, project_id: str, user_id: Any, path: Path) -> Any:
+    import json as json_mod
+    from uuid import UUID
+
+    from app.models import DataSource
+
+    source = DataSource(
+        project_id=UUID(project_id),
+        name="tail-src",
+        source_type="file_tail",
+        config_json=json_mod.dumps({"path": str(path)}),
+        created_by=user_id,
+    )
+    db.add(source)
+    db.flush()
+    return source
+
+
+def test_file_tail_collects_single_file(
+    client: TestClient, admin: dict, tmp_path: Path
+) -> None:  # type: ignore[no-untyped-def]
+    from sqlalchemy import select
+
+    from app.models import User
+
+    me = client.get("/api/v1/auth/me").json()
+    project_id = me["memberships"][0]["project_id"]
+    root = tmp_path / "tailroot"
+    root.mkdir()
+    (root / "ignored.log").write_text("2026-12-02 10:00:00 INFO not me\n", encoding="utf-8")
+    target = root / "app.log"
+    target.write_bytes(b"2026-12-02 10:00:00 INFO tail only\n")
+
+    sink = RecordingSink()
+    with session_scope() as db:
+        user = db.execute(select(User).where(User.email == "admin@test.local")).scalar_one()
+        source = _make_tail_source(db, project_id, user.id, target)
+        collector = DirectoryCollector(db, source=source, sink=sink, allowlist=[str(root)])
+        results = collector.collect()
+    assert len(results) == 1
+    assert results[0].events_emitted == 1
+    assert sink.rows[0]["message"].endswith("tail only")
+    assert sink.rows[0]["attributes"]["collector"] == "directory"
+
+
+def test_docker_source_pipeline_and_status_filter(
+    client: TestClient, admin: dict, tmp_path: Path
+) -> None:  # type: ignore[no-untyped-def]
+    """docker 源：采集事件；watch/stop 后 scheduler sweep 不再处理该源。"""
+    import json as json_mod
+    from uuid import UUID
+
+    from sqlalchemy import select
+
+    from app.ingestion.directory import sweep_collection_sources
+    from app.models import DataSource, User
+
+    me = client.get("/api/v1/auth/me").json()
+    project_id = me["memberships"][0]["project_id"]
+    root = tmp_path / "containers"
+    container = root / "cafe01"
+    container.mkdir(parents=True)
+    logfile = container / "cafe01-json.log"
+    logfile.write_bytes(
+        json_mod.dumps({
+            "log": "2026-12-02 10:00:00 ERROR boom\n", "stream": "stderr",
+            "time": "2026-12-02T10:00:00Z",
+        }).encode() + b"\n"
+    )
+    sink = RecordingSink()
+    with session_scope() as db:
+        user = db.execute(select(User).where(User.email == "admin@test.local")).scalar_one()
+        source = DataSource(
+            project_id=UUID(project_id), name="docker", source_type="docker_json_file",
+            config_json=json_mod.dumps({"container_log_dir": str(root)}),
+            created_by=user.id,
+        )
+        db.add(source)
+        db.flush()
+        source_id = source.id
+    # 第一次 sweep：采集 1 条
+    assert sweep_collection_sources(sink=sink, allowlist=[str(root)]) == 1
+    assert len(sink.rows) == 1 and sink.rows[0]["level"] == "ERROR"
+    assert sink.rows[0]["attributes"]["container"] == "cafe01"
+    # 停用后 sweep 跳过
+    with session_scope() as db:
+        src = db.get(DataSource, source_id)
+        src.status = "disabled"  # type: ignore[union-attr]
+    assert sweep_collection_sources(sink=sink, allowlist=[str(root)]) == 0
+    assert len(sink.rows) == 1
+
+
+def test_create_docker_and_tail_sources_via_api(
+    client: TestClient, admin: dict, tmp_path: Path
+) -> None:  # type: ignore[no-untyped-def]
+    me = client.get("/api/v1/auth/me").json()
+    project_id = me["memberships"][0]["project_id"]
+    root = tmp_path / "allowed2"
+    root.mkdir()
+    logfile = root / "a.log"
+    logfile.write_bytes(b"x\n")
+    auth_post(client, "/api/v1/admin/scan-allowlist", json={"path": str(root)})
+    headers = {"X-CSRF-Token": client.cookies.get("logmind_csrf", "")}
+
+    docker = client.post(
+        f"/api/v1/projects/{project_id}/sources/docker",
+        json={"name": "docker", "container_log_dir": str(root)}, headers=headers,
+    )
+    assert docker.status_code == 201, docker.text
+    assert docker.json()["source_type"] == "docker_json_file"
+
+    tail = client.post(
+        f"/api/v1/projects/{project_id}/sources/tail",
+        json={"name": "tail", "path": str(logfile)}, headers=headers,
+    )
+    assert tail.status_code == 201, tail.text
+    assert tail.json()["source_type"] == "file_tail"
+
+    # tail 目标不存在 → 422
+    missing = client.post(
+        f"/api/v1/projects/{project_id}/sources/tail",
+        json={"name": "m", "path": str(root / "missing.log")}, headers=headers,
+    )
+    assert missing.status_code == 422
+
+    # 类型不是 upload 即可启停（watch/stop 对 tail 生效）
+    stopped = client.post(
+        f"/api/v1/sources/{tail.json()['id']}/watch/stop", headers=headers
+    )
+    assert stopped.status_code == 200
+    assert stopped.json()["status"] == "disabled"

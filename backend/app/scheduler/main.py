@@ -17,8 +17,15 @@ from sqlalchemy import select
 logger = logging.getLogger(__name__)
 
 HEARTBEAT_INTERVAL_SECONDS = 30.0
+TAIL_INTERVAL_SECONDS = 5.0
 SWEEP_MAX_AGE_SECONDS = 60
 SWEEP_LIMIT = 100
+
+
+def get_tail_interval() -> float:
+    from app.core.config import get_settings
+
+    return max(1.0, get_settings().file_tail_poll_seconds)
 
 
 def sweep_queued_ingestion(*, max_age_seconds: int = SWEEP_MAX_AGE_SECONDS,
@@ -49,12 +56,15 @@ def sweep_queued_ingestion(*, max_age_seconds: int = SWEEP_MAX_AGE_SECONDS,
     return dispatched
 
 
-def sweep_directory_collection() -> int:
-    """对全部启用的 directory 数据源做一轮增量采集（sink=CH；allowlist 来自 DB）。"""
+def sweep_collection(*, source_types: tuple[str, ...] | None = None) -> int:
+    """对启用的采集类数据源做一轮增量采集（directory/docker/tail）。
+
+    source_types 非空时只处理指定类型（用于 tail 的独立快轮询）。
+    """
     from sqlalchemy import select
 
     from app.db.postgres import session_scope
-    from app.ingestion.directory import sweep_directory_sources
+    from app.ingestion.directory import sweep_collection_sources
     from app.models import ScanAllowlist
     from app.storage.clickhouse_events import ClickHouseEventsSink
 
@@ -65,7 +75,19 @@ def sweep_directory_collection() -> int:
                 select(ScanAllowlist).where(ScanAllowlist.enabled == 1)
             ).scalars().all()
         ]
-    return sweep_directory_sources(sink=ClickHouseEventsSink(), allowlist=allowlist)
+    return sweep_collection_sources(
+        sink=ClickHouseEventsSink(), allowlist=allowlist, source_types=source_types
+    )
+
+
+def sweep_directory_collection() -> int:
+    """采集类数据源（directory/docker）——30s 心跳。"""
+    return sweep_collection()
+
+
+def sweep_tail_collection() -> int:
+    """单文件 tail 快轮询（默认 5s，见 file_tail_poll_seconds）。"""
+    return sweep_collection(source_types=("file_tail",))
 
 
 def sweep_event_retention() -> int:
@@ -133,6 +155,8 @@ def _log_store() -> Any:
 
 def run_forever(interval_seconds: float = HEARTBEAT_INTERVAL_SECONDS) -> None:
     logger.info("scheduler started")
+    next_heartbeat = 0.0
+    next_tail = 0.0
     while True:
         try:
             sweep_queued_ingestion()
@@ -162,7 +186,17 @@ def run_forever(interval_seconds: float = HEARTBEAT_INTERVAL_SECONDS) -> None:
             ensure_search_retention()
         except Exception:
             logger.exception("opensearch ISM retention ensure failed")
-        time.sleep(interval_seconds)
+        # 睡眠切分：主心跳 interval_seconds 一次，期间按 tail 间隔轮询单文件 tail
+        next_heartbeat = time.time() + interval_seconds
+        next_tail = time.time() + get_tail_interval()
+        while time.time() < next_heartbeat:
+            time.sleep(max(0.2, min(1.0, next_heartbeat - time.time())))
+            if time.time() >= next_tail:
+                next_tail = time.time() + get_tail_interval()
+                try:
+                    sweep_tail_collection()
+                except Exception:
+                    logger.exception("tail collection sweep failed")
 
 
 if __name__ == "__main__":

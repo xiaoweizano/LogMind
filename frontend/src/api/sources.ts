@@ -1,13 +1,13 @@
 import { apiFetch } from "@/api/client";
 
-export type SourceType = "upload" | "directory";
+export type SourceType = "upload" | "directory" | "docker_json_file" | "file_tail";
 
 export interface SourceOut {
   id: string;
   project_id?: string;
   name: string;
   source_type: SourceType;
-  config: { path?: string; pattern?: string };
+  config: { path?: string; pattern?: string; recursive?: boolean; container_log_dir?: string };
   status: "active" | "disabled";
 }
 
@@ -23,9 +23,31 @@ export function listSources(projectId: string): Promise<SourceOut[]> {
 
 export function createDirectorySource(
   projectId: string,
-  payload: { name: string; path: string; pattern: string },
+  payload: { name: string; path: string; pattern: string; recursive?: boolean },
 ): Promise<SourceOut> {
   return apiFetch<SourceOut>(`/api/v1/projects/${projectId}/sources`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function createDockerSource(
+  projectId: string,
+  payload: { name: string; container_log_dir: string },
+): Promise<SourceOut> {
+  return apiFetch<SourceOut>(`/api/v1/projects/${projectId}/sources/docker`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function createTailSource(
+  projectId: string,
+  payload: { name: string; path: string },
+): Promise<SourceOut> {
+  return apiFetch<SourceOut>(`/api/v1/projects/${projectId}/sources/tail`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),

@@ -21,6 +21,8 @@ import { ApiError } from "@/api/client";
 import {
   addAllowlist,
   createDirectorySource,
+  createDockerSource,
+  createTailSource,
   deleteSource,
   listAllowlist,
   listSources,
@@ -43,7 +45,13 @@ const errorText = ref<string | null>(null);
 const dialogVisible = ref(false);
 const submitting = ref(false);
 const formError = ref<string | null>(null);
-const form = reactive({ name: "", path: "", pattern: "*.log" });
+const form = reactive({
+  sourceType: "directory" as "directory" | "docker_json_file" | "file_tail",
+  name: "",
+  path: "",
+  pattern: "*.log",
+  recursive: false,
+});
 
 const allowlist = ref<AllowlistEntry[]>([]);
 const newAllowPath = ref("");
@@ -81,9 +89,11 @@ async function refreshAllowlist(): Promise<void> {
 }
 
 function openDialog(): void {
+  form.sourceType = "directory";
   form.name = "";
   form.path = "";
   form.pattern = "*.log";
+  form.recursive = false;
   formError.value = null;
   dialogVisible.value = true;
 }
@@ -94,7 +104,18 @@ async function submitCreate(): Promise<void> {
   submitting.value = true;
   formError.value = null;
   try {
-    await createDirectorySource(projectId, { ...form });
+    if (form.sourceType === "docker_json_file") {
+      await createDockerSource(projectId, { name: form.name, container_log_dir: form.path });
+    } else if (form.sourceType === "file_tail") {
+      await createTailSource(projectId, { name: form.name, path: form.path });
+    } else {
+      await createDirectorySource(projectId, {
+        name: form.name,
+        path: form.path,
+        pattern: form.pattern,
+        recursive: form.recursive,
+      });
+    }
     dialogVisible.value = false;
     await refresh();
   } catch (err) {
@@ -102,6 +123,32 @@ async function submitCreate(): Promise<void> {
   } finally {
     submitting.value = false;
   }
+}
+
+function typeLabel(type: SourceOut["source_type"]): string {
+  switch (type) {
+    case "directory":
+      return "目录采集";
+    case "docker_json_file":
+      return "Docker 日志";
+    case "file_tail":
+      return "单文件 tail";
+    default:
+      return "上传";
+  }
+}
+
+function configSummary(source: SourceOut): string {
+  if (source.source_type === "directory") {
+    return `${source.config.path} · ${source.config.pattern || "*.log"}${source.config.recursive ? " · 递归" : ""}`;
+  }
+  if (source.source_type === "docker_json_file") {
+    return source.config.container_log_dir ?? "—";
+  }
+  if (source.source_type === "file_tail") {
+    return source.config.path ?? "—";
+  }
+  return "—";
 }
 
 async function toggleWatch(source: SourceOut): Promise<void> {
@@ -186,7 +233,7 @@ onMounted(refresh);
         type="primary"
         @click="openDialog"
       >
-        新建目录数据源
+        新建数据源
       </el-button>
     </div>
 
@@ -233,10 +280,10 @@ onMounted(refresh);
         >
           <template #default="{ row }">
             <el-tag
-              :type="row.source_type === 'directory' ? 'warning' : 'info'"
+              :type="row.source_type === 'upload' ? 'info' : 'warning'"
               size="small"
             >
-              {{ row.source_type === "directory" ? "目录采集" : "上传" }}
+              {{ typeLabel((row as SourceOut).source_type) }}
             </el-tag>
           </template>
         </el-table-column>
@@ -246,15 +293,10 @@ onMounted(refresh);
         >
           <template #default="{ row }">
             <span
-              v-if="row.source_type === 'directory'"
               class="path"
             >
-              {{ row.config.path }} · {{ row.config.pattern || "*.log" }}
+              {{ configSummary(row as SourceOut) }}
             </span>
-            <span
-              v-else
-              class="meta"
-            >—</span>
           </template>
         </el-table-column>
         <el-table-column
@@ -263,7 +305,7 @@ onMounted(refresh);
         >
           <template #default="{ row }">
             <el-tag
-              v-if="row.source_type !== 'directory'"
+              v-if="(row as SourceOut).source_type === 'upload'"
               size="small"
               type="info"
             >
@@ -271,7 +313,7 @@ onMounted(refresh);
             </el-tag>
             <el-switch
               v-else
-              :model-value="row.status === 'active'"
+              :model-value="(row as SourceOut).status === 'active'"
               :disabled="!canManage"
               @change="toggleWatch(row as SourceOut)"
             />
@@ -283,7 +325,7 @@ onMounted(refresh);
           width="200"
         >
           <template #default="{ row }">
-            <template v-if="row.source_type === 'directory'">
+            <template v-if="(row as SourceOut).source_type !== 'upload'">
               <el-button
                 link
                 size="small"
@@ -292,6 +334,7 @@ onMounted(refresh);
                 扫描
               </el-button>
               <el-button
+                v-if="(row as SourceOut).source_type === 'directory'"
                 link
                 size="small"
                 @click="changePattern(row as SourceOut, row.config.pattern === '*.log' ? '*.log*' : '*.log')"
@@ -360,8 +403,8 @@ onMounted(refresh);
 
     <el-dialog
       v-model="dialogVisible"
-      title="新建目录数据源"
-      width="480"
+      title="新建数据源"
+      width="520"
     >
       <el-alert
         v-if="formError"
@@ -375,13 +418,42 @@ onMounted(refresh);
         <el-form-item label="名称">
           <el-input v-model="form.name" />
         </el-form-item>
-        <el-form-item label="目录绝对路径（须在 allowlist 内）">
+        <el-form-item label="类型">
+          <el-select v-model="form.sourceType">
+            <el-option
+              label="目录采集"
+              value="directory"
+            />
+            <el-option
+              label="Docker 容器日志（json-file）"
+              value="docker_json_file"
+            />
+            <el-option
+              label="单文件 tail（跟随）"
+              value="file_tail"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item
+          :label="form.sourceType === 'docker_json_file'
+            ? '容器日志目录（须在 allowlist 内）'
+            : form.sourceType === 'file_tail'
+              ? '文件绝对路径（须在 allowlist 内）'
+              : '目录绝对路径（须在 allowlist 内）'"
+        >
           <el-input
             v-model="form.path"
-            placeholder="/var/log/app"
+            :placeholder="form.sourceType === 'docker_json_file'
+              ? '/host/docker/containers'
+              : form.sourceType === 'file_tail'
+                ? '/var/log/app/app.log'
+                : '/var/log/app'"
           />
         </el-form-item>
-        <el-form-item label="文件匹配">
+        <el-form-item
+          v-if="form.sourceType === 'directory'"
+          label="文件匹配"
+        >
           <el-select v-model="form.pattern">
             <el-option
               label="*.log"
@@ -396,6 +468,12 @@ onMounted(refresh);
               value="*"
             />
           </el-select>
+        </el-form-item>
+        <el-form-item
+          v-if="form.sourceType === 'directory'"
+          label="递归子目录"
+        >
+          <el-switch v-model="form.recursive" />
         </el-form-item>
       </el-form>
       <template #footer>

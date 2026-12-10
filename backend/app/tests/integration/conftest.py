@@ -16,6 +16,8 @@ os.environ.setdefault("LOGMIND_APP_ENV", "test")
 os.environ.setdefault("LOGMIND_HEALTH_TIMEOUT_SECONDS", "0.5")
 os.environ.setdefault("LOGMIND_DATA_DIR", "./.data-test")
 os.environ.setdefault("LOGMIND_DISPATCH_ENABLED", "false")  # 无 broker 测试环境不投递
+# 全量测试同源（127.0.0.1）大量登录：放开 IP 维度限速（用例显式注入小阈值验证逻辑）
+os.environ.setdefault("LOGMIND_LOGIN_IP_RATE_PER_MIN", "1000000")
 # 登录限速确定性：3 次失败锁定 120 秒
 os.environ.setdefault("LOGMIND_LOGIN_MAX_FAILED_ATTEMPTS", "3")
 os.environ.setdefault("LOGMIND_LOGIN_LOCKOUT_SECONDS", "120")

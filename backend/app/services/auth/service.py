@@ -23,18 +23,31 @@ logger = logging.getLogger(__name__)
 GENERIC_LOGIN_ERROR = "邮箱或密码错误"
 
 # IP 维度限速（进程内；多实例部署时迁 Redis）。
+# 限速器按生效阈值缓存——配置值（LOGMIND_LOGIN_IP_RATE_PER_MIN）变化时重建；
+# 测试可用 set_ip_limit_for_test 覆盖（覆盖优先于配置）。
 _ip_limiter = QueryRateLimiter(per_minute=60)
+_ip_limiter_rate = 60
+_ip_limiter_override: int | None = None
 
 
 def login_ip_allowed(ip: str | None, per_minute: int) -> bool:
+    global _ip_limiter, _ip_limiter_rate
     if not ip:
         return True
+    effective = _ip_limiter_override if _ip_limiter_override is not None else per_minute
+    if effective != _ip_limiter_rate:
+        _ip_limiter = QueryRateLimiter(per_minute=effective)
+        _ip_limiter_rate = effective
     return _ip_limiter.allow(f"login:{ip}")
 
 
-def set_ip_limit_for_test(per_minute: int) -> None:
-    global _ip_limiter
-    _ip_limiter = QueryRateLimiter(per_minute=per_minute)
+def set_ip_limit_for_test(per_minute: int | None) -> None:
+    """测试覆盖阈值；传 None 恢复按配置值。"""
+    global _ip_limiter, _ip_limiter_rate, _ip_limiter_override
+    _ip_limiter_override = per_minute
+    rate = per_minute if per_minute is not None else 60
+    _ip_limiter = QueryRateLimiter(per_minute=rate)
+    _ip_limiter_rate = rate
 
 
 def get_user_by_email(db: Session, email: str) -> User | None:

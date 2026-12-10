@@ -6,6 +6,8 @@ const sourcesApiMock = vi.hoisted(() => ({
   listSources: vi.fn(),
   listAllowlist: vi.fn(),
   createDirectorySource: vi.fn(),
+  createDockerSource: vi.fn(),
+  createTailSource: vi.fn(),
   updateSource: vi.fn(),
   deleteSource: vi.fn(),
   watchStart: vi.fn(),
@@ -105,6 +107,33 @@ describe("SourcesView", () => {
     await flushPromises();
     expect(wrapper.text()).toContain("允许扫描目录（allowlist）");
     expect(wrapper.text()).toContain("/var/log");
+  });
+
+  it("Docker 与 tail 源显示对应类型与配置摘要", async () => {
+    sourcesApiMock.listSources.mockResolvedValue([
+      {
+        id: "s-3",
+        project_id: "p-1",
+        name: "docker-app",
+        source_type: "docker_json_file" as const,
+        config: { container_log_dir: "/host/docker/containers" },
+        status: "active" as const,
+      },
+      {
+        id: "s-4",
+        project_id: "p-1",
+        name: "app-tail",
+        source_type: "file_tail" as const,
+        config: { path: "/var/log/app/app.log" },
+        status: "disabled" as const,
+      },
+    ]);
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.text()).toContain("Docker 日志");
+    expect(wrapper.text()).toContain("/host/docker/containers");
+    expect(wrapper.text()).toContain("单文件 tail");
+    expect(wrapper.text()).toContain("/var/log/app/app.log");
   });
 
   it("加载失败展示错误", async () => {

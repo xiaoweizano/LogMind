@@ -37,6 +37,13 @@ class ProjectStatus(StrEnum):
 class DataSourceType(StrEnum):
     UPLOAD = "upload"
     DIRECTORY = "directory"
+    # V1.1 扩展：Docker json-file 容器日志、单文件 tail（跟随）
+    DOCKER_JSON_FILE = "docker_json_file"
+    FILE_TAIL = "file_tail"
+
+
+COLLECTIBLE_SOURCE_TYPES = (DataSourceType.DIRECTORY, DataSourceType.DOCKER_JSON_FILE,
+                            DataSourceType.FILE_TAIL)
 
 
 class SourceStatus(StrEnum):

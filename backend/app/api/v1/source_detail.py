@@ -22,7 +22,11 @@ from app.core.permissions import (
     check_project_access,
 )
 from app.models import CollectionOffset, DataSource, UploadSession
-from app.models.enums import DataSourceType, ProjectRole, SourceStatus
+from app.models.enums import (
+    COLLECTIBLE_SOURCE_TYPES,
+    ProjectRole,
+    SourceStatus,
+)
 from app.services.audit.service import write_audit
 
 router = APIRouter(prefix="/sources", tags=["sources-management"])
@@ -153,8 +157,8 @@ def watch_start(
 ) -> dict[str, str]:
     source = _source_or_404(db, source_id)
     check_project_access(db, user, source.project_id, ProjectRole.PROJECT_ADMIN)
-    if source.source_type != DataSourceType.DIRECTORY:
-        raise AppError(ErrorCode.VALIDATION_ERROR, "仅目录数据源支持采集启停")
+    if source.source_type not in COLLECTIBLE_SOURCE_TYPES:
+        raise AppError(ErrorCode.VALIDATION_ERROR, "仅采集类数据源支持采集启停")
     source.status = SourceStatus.ACTIVE
     write_audit(
         db,
@@ -178,8 +182,8 @@ def watch_stop(
 ) -> dict[str, str]:
     source = _source_or_404(db, source_id)
     check_project_access(db, user, source.project_id, ProjectRole.PROJECT_ADMIN)
-    if source.source_type != DataSourceType.DIRECTORY:
-        raise AppError(ErrorCode.VALIDATION_ERROR, "仅目录数据源支持采集启停")
+    if source.source_type not in COLLECTIBLE_SOURCE_TYPES:
+        raise AppError(ErrorCode.VALIDATION_ERROR, "仅采集类数据源支持采集启停")
     source.status = SourceStatus.DISABLED
     write_audit(
         db,

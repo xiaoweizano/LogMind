@@ -58,9 +58,10 @@ def build_payload(
     project_name: str,
     occurrence_count: int,
     deep_link: str,
+    status: str | None = None,
 ) -> dict[str, Any]:
     """通知载荷：只含聚合信息与深链，绝不携带原始日志正文。"""
-    return {
+    payload: dict[str, Any] = {
         "event_type": event_type,
         "title": title,
         "severity": severity,
@@ -70,6 +71,9 @@ def build_payload(
         "deep_link": deep_link,
         "occurred_at": datetime.now(UTC).isoformat(),
     }
+    if status is not None:
+        payload["status"] = status
+    return payload
 
 
 def plan_notifications(
@@ -80,6 +84,7 @@ def plan_notifications(
     resource_id: UUID,
     severity: str,
     payload: dict[str, Any],
+    dedup_suffix: str | None = None,
 ) -> int:
     """为匹配的通道写入 outbox 行（不提交；由调用方事务提交）。
 
@@ -97,7 +102,8 @@ def plan_notifications(
             continue
         if not severity_at_least(severity, channel.min_severity):
             continue
-        dedup_key = f"{event_type.value}:{channel.id}:{resource_id}"
+        base_key = f"{event_type.value}:{channel.id}:{resource_id}"
+        dedup_key = f"{base_key}:{dedup_suffix}" if dedup_suffix else base_key
         row = NotificationOutbox(
             project_id=project_id,
             channel_id=channel.id,
@@ -155,6 +161,41 @@ class _noop_scope:
         return None
 
 
+_ERROR_FIELDS = ("msg", "message", "error", "errmsg", "errMsg", "error_msg")
+_MAX_REMOTE_DETAIL = 120
+
+
+def _safe_error_summary(resp: Any) -> str:
+    """远程错误摘要：只保留状态码与常见的错误字段，避免把整段响应写进 last_error。
+
+    响应体可能包含 URL、令牌或日志片段（会显示在 UI 中），因此：
+    - 只尝试解析 JSON 并取少量白名单字段；
+    - 提取不到就只留 `HTTP <code>`；
+    - 详情截断到 120 字符。
+    """
+    summary = f"HTTP {resp.status_code}"
+    try:
+        body = resp.json()
+    except Exception:
+        return summary
+    if not isinstance(body, dict):
+        return summary
+    detail: Any = None
+    for field in _ERROR_FIELDS:
+        value = body.get(field)
+        if isinstance(value, str) and value.strip():
+            detail = value.strip()
+            break
+        if isinstance(value, dict):
+            inner = value.get("message") or value.get("msg")
+            if isinstance(inner, str) and inner.strip():
+                detail = inner.strip()
+                break
+    if detail:
+        return f"{summary}: {detail[:_MAX_REMOTE_DETAIL]}"
+    return summary
+
+
 def _next_attempt(attempts: int) -> datetime:
     delay = min(_BACKOFF_BASE_SECONDS * (2 ** max(attempts - 1, 0)), _BACKOFF_MAX_SECONDS)
     return datetime.now(UTC) + timedelta(seconds=delay)
@@ -187,7 +228,7 @@ def deliver_one(db: Session, outbox_id: UUID) -> str:
         ) as client:
             resp = client.send(request)
         if resp.status_code >= 400:
-            raise RuntimeError(f"HTTP {resp.status_code}: {resp.text[:180]}")
+            raise RuntimeError(_safe_error_summary(resp))
     except Exception as exc:
         message = str(exc)[:450]
         outbox.last_error = message

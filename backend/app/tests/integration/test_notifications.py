@@ -375,3 +375,134 @@ def test_adapter_signature_matches_documentation() -> None:
         secret.encode(), timestamp.encode() + b"." + body, hashlib.sha256
     ).hexdigest()
     assert adapters.sign_custom(secret, timestamp, body) == expected
+
+
+def test_incident_status_change_notifies(
+    client: TestClient, admin: dict, fake_http
+) -> None:  # type: ignore[no-untyped-def]
+    """问题状态变更 → outbox；不同状态各一条，同一状态不重复。"""
+    from datetime import UTC, datetime
+
+    from sqlalchemy import select
+
+    from app.db.postgres import session_scope
+    from app.models import Incident, NotificationOutbox
+    from app.models.detection import IncidentStatus, Severity
+
+    project_id = _me_project(client)
+    _create_channel(
+        client,
+        project_id,
+        events=["incident.status_changed"],
+    )
+    with session_scope() as db:
+        incident = Incident(
+            project_id=project_id,  # type: ignore[arg-type]
+            title="[推断] 测试问题",
+            severity=Severity.HIGH,
+            status=IncidentStatus.OPEN,
+            first_seen_at=datetime.now(UTC),
+            last_seen_at=datetime.now(UTC),
+            summary="test",
+        )
+        db.add(incident)
+        db.flush()
+        incident_id = incident.id
+    headers = {"X-CSRF-Token": client.cookies.get("logmind_csrf", "")}
+
+    first = client.post(
+        f"/api/v1/incidents/{incident_id}/status",
+        json={"status": "resolved"}, headers=headers,
+    )
+    assert first.status_code == 200, first.text
+    with session_scope() as db:
+        rows = db.execute(select(NotificationOutbox)).scalars().all()
+        assert len(rows) == 1
+        assert rows[0].event_type == "incident.status_changed"
+        assert rows[0].dedup_key.endswith(":resolved")
+        assert rows[0].payload_json["status"] == "resolved"
+
+    # 同一状态再次提交（状态未变）→ 不新增
+    client.post(
+        f"/api/v1/incidents/{incident_id}/status",
+        json={"status": "resolved"}, headers=headers,
+    )
+    with session_scope() as db:
+        assert len(db.execute(select(NotificationOutbox)).scalars().all()) == 1
+
+    # 换一个状态 → 新增一条
+    client.post(
+        f"/api/v1/incidents/{incident_id}/status",
+        json={"status": "acknowledged"}, headers=headers,
+    )
+    with session_scope() as db:
+        rows = db.execute(select(NotificationOutbox)).scalars().all()
+        assert len(rows) == 2
+        assert {r.dedup_key.rsplit(":", 1)[-1] for r in rows} == {"resolved", "acknowledged"}
+
+
+def test_remote_error_summary_is_sanitized(client: TestClient, admin: dict) -> None:
+    """远程错误体只提取白名单字段，不把整段响应写进 last_error。"""
+    from app.services.notifications.service import _safe_error_summary
+
+    class _Resp:
+        status_code = 400
+
+        def json(self) -> object:
+            return {"errcode": 310000, "errmsg": "token=SECRET-SENTINEL invalid",
+                    "url": "https://secret.internal/x"}
+
+    summary = _safe_error_summary(_Resp())
+    assert summary.startswith("HTTP 400")
+    assert "SECRET-SENTINEL" in summary  # 白名单 errmsg 字段保留
+    assert "secret.internal" not in summary  # 非白名单字段不外泄
+
+    class _Html:
+        status_code = 502
+
+        def json(self) -> object:
+            raise ValueError("not json")
+
+    assert _safe_error_summary(_Html()) == "HTTP 502"
+
+
+def test_failed_delivery_does_not_store_full_body(
+    client: TestClient, admin: dict, fake_http
+) -> None:  # type: ignore[no-untyped-def]
+    """投递失败时 last_error 只含状态码与白名单字段。"""
+    from app.db.postgres import session_scope
+    from app.models import NotificationOutbox
+    from app.models.notification import (
+        DeliveryStatus,
+        NotificationChannel,
+        NotificationEventType,
+    )
+    from app.services.notifications.service import build_payload, deliver_one
+
+    fake_http.status = 403
+    fake_http.body = '{"errmsg": "blocked", "leak": "SENTINEL-IN-BODY"}'
+    project_id = _me_project(client)
+    channel_id = _create_channel(client, project_id).json()["id"]
+    with session_scope() as db:
+        channel = db.get(NotificationChannel, channel_id)
+        row = NotificationOutbox(
+            project_id=project_id,  # type: ignore[arg-type]
+            channel_id=channel.id,  # type: ignore[union-attr]
+            event_type=NotificationEventType.ANOMALY_GROUP_CREATED.value,
+            dedup_key="manual:sanitize",
+            payload_json=build_payload(
+                event_type="anomaly_group.created", title="t", severity="high",
+                project_id=project_id, project_name="p", occurrence_count=1,  # type: ignore[arg-type]
+                deep_link="/x",
+            ),
+        )
+        db.add(row)
+        db.flush()
+        row_id = row.id
+    with session_scope() as db:
+        assert deliver_one(db, row_id) == DeliveryStatus.PENDING.value
+    with session_scope() as db:
+        row = db.get(NotificationOutbox, row_id)
+        assert "HTTP 403" in (row.last_error or "")  # type: ignore[union-attr]
+        assert "blocked" in (row.last_error or "")  # type: ignore[union-attr]
+        assert "SENTINEL-IN-BODY" not in (row.last_error or "")  # type: ignore[union-attr]

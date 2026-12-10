@@ -1,7 +1,10 @@
 import { apiFetch } from "@/api/client";
 
 export type ChannelType = "slack" | "wecom" | "dingtalk" | "feishu" | "custom";
-export type NotificationEvent = "anomaly_group.created" | "incident.created";
+export type NotificationEvent =
+  | "anomaly_group.created"
+  | "incident.created"
+  | "incident.status_changed";
 export type MinSeverity = "critical" | "high" | "medium" | "low" | "info";
 
 export interface ChannelOut {

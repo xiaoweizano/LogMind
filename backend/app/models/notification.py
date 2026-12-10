@@ -41,6 +41,7 @@ class NotificationChannelType(StrEnum):
 class NotificationEventType(StrEnum):
     ANOMALY_GROUP_CREATED = "anomaly_group.created"
     INCIDENT_CREATED = "incident.created"
+    INCIDENT_STATUS_CHANGED = "incident.status_changed"
 
 
 ALL_EVENT_TYPES: tuple[str, ...] = tuple(e.value for e in NotificationEventType)

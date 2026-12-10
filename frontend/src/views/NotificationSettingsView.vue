@@ -55,6 +55,7 @@ const TYPE_LABELS: Record<ChannelType, string> = {
 const EVENT_LABELS: Record<NotificationEvent, string> = {
   "anomaly_group.created": "新异常组",
   "incident.created": "新问题事件",
+  "incident.status_changed": "问题状态变更",
 };
 const SEVERITY_LABELS: Record<MinSeverity, string> = {
   critical: "严重及以上",
@@ -77,6 +78,7 @@ const TYPE_OPTIONS: SelectOption<ChannelType>[] = [
 const EVENT_OPTIONS: SelectOption<NotificationEvent>[] = [
   { value: "anomaly_group.created", label: EVENT_LABELS["anomaly_group.created"] },
   { value: "incident.created", label: EVENT_LABELS["incident.created"] },
+  { value: "incident.status_changed", label: EVENT_LABELS["incident.status_changed"] },
 ];
 const SEVERITY_OPTIONS: { value: MinSeverity; label: string }[] = [
   { value: "critical", label: SEVERITY_LABELS.critical },

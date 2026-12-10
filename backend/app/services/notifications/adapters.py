@@ -48,11 +48,27 @@ def _color(severity: str) -> str:
     return _SEVERITY_COLOR.get(severity, "#95a5a6")
 
 
+_STATUS_LABELS = {
+    "open": "重新打开",
+    "acknowledged": "已确认",
+    "resolved": "已解决",
+    "ignored": "已忽略",
+}
+
+
+def _status_text(payload: dict[str, Any]) -> str:
+    status = payload.get("status")
+    if not status:
+        return ""
+    return f"\n状态：{_STATUS_LABELS.get(str(status), str(status))}"
+
+
 def _summary_text(payload: dict[str, Any]) -> str:
     return (
         f"[{_label(payload.get('severity', ''))}] {payload.get('title', '')}"
         f"\n项目：{payload.get('project_name', '')}"
         f"\n次数：{payload.get('occurrence_count', 0)}"
+        f"{_status_text(payload)}"
         f"\n查看：{payload.get('deep_link', '')}"
     )
 
@@ -69,6 +85,13 @@ def _slack_body(payload: dict[str, Any]) -> dict[str, Any]:
                     {"title": "项目", "value": payload.get("project_name", ""), "short": True},
                     {"title": "次数", "value": str(payload.get("occurrence_count", 0)),
                      "short": True},
+                    *(
+                        [{"title": "状态",
+                           "value": _STATUS_LABELS.get(str(payload["status"]),
+                                                     str(payload["status"])),
+                           "short": True}]
+                        if payload.get("status") else []
+                    ),
                 ],
                 "actions": [
                     {"type": "button", "text": "在 LogMind 中查看",
@@ -80,10 +103,14 @@ def _slack_body(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _wecom_body(payload: dict[str, Any]) -> dict[str, Any]:
+    status_line = ""
+    if payload.get("status"):
+        label = _STATUS_LABELS.get(str(payload["status"]), str(payload["status"]))
+        status_line = f"\n> 状态：{label}"
     content = (
         f"**{_label(payload.get('severity', ''))} · {payload.get('title', '')}**\n"
         f"> 项目：{payload.get('project_name', '')}\n"
-        f"> 次数：{payload.get('occurrence_count', 0)}\n"
+        f"> 次数：{payload.get('occurrence_count', 0)}{status_line}\n"
         f"> [查看详情]({payload.get('deep_link', '')})"
     )
     return {"msgtype": "markdown", "markdown": {"content": content}}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -35,6 +36,8 @@ from app.search.query import parse_query
 from app.services.audit.service import write_audit
 from app.services.detection import rules_crud as detection_rules_crud
 from app.storage.clickhouse_logs import SearchParams
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["anomalies"])
 
@@ -237,6 +240,7 @@ def update_incident_status(
     incident = _incident_or_404(db, user, incident_id, ProjectRole.ANALYST)
     if payload.status not in ALLOWED_INCIDENT_STATUSES:
         raise AppError(ErrorCode.VALIDATION_ERROR, "不支持的状态")
+    previous = incident.status.value
     incident.status = IncidentStatus(payload.status)
     write_audit(
         db,
@@ -248,8 +252,54 @@ def update_incident_status(
         ip_address=client_ip(request),
         metadata={"status": payload.status},
     )
+    if previous != payload.status:
+        _queue_incident_status_notification(
+            db, incident=incident, new_status=payload.status
+        )
     db.commit()
+    try:
+        from app.services.notifications.service import enqueue_pending
+
+        enqueue_pending(db)
+    except Exception:
+        pass  # broker 不可用时由 scheduler 兜底
     return _incident_out(incident)
+
+
+def _queue_incident_status_notification(
+    db: DbSession, *, incident: Any, new_status: str
+) -> None:
+    """问题状态变更 → 通知 outbox（同事务写；失败不影响状态更新）。"""
+    try:
+        from sqlalchemy import select
+
+        from app.models import Project
+        from app.models.notification import NotificationEventType
+        from app.services.notifications.service import build_payload, plan_notifications
+
+        project_name = db.execute(
+            select(Project.name).where(Project.id == incident.project_id)
+        ).scalar_one_or_none() or str(incident.project_id)
+        plan_notifications(
+            db,
+            project_id=incident.project_id,
+            event_type=NotificationEventType.INCIDENT_STATUS_CHANGED,
+            resource_id=incident.id,
+            severity=incident.severity.value,
+            payload=build_payload(
+                event_type=NotificationEventType.INCIDENT_STATUS_CHANGED.value,
+                title=incident.title,
+                severity=incident.severity.value,
+                project_id=incident.project_id,
+                project_name=project_name,
+                occurrence_count=0,
+                deep_link=f"/anomalies?incident={incident.id}",
+                status=new_status,
+            ),
+            dedup_suffix=new_status,
+        )
+    except Exception:
+        logger.exception("failed to queue incident status notification")
 
 
 @router.get("/incidents/{incident_id}/timeline")

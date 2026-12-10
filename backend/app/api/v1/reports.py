@@ -305,3 +305,190 @@ def delete_report(
     )
     db.commit()
 
+
+
+# ---- 仪表盘自定义面板（V1.1 扩展：按用户 × 项目保存布局） ----
+
+PANEL_KINDS = ("totals", "trend", "counts", "tasks", "health", "custom_query")
+PANEL_SIZES = ("sm", "md", "lg")
+
+DEFAULT_DASHBOARD_PANELS: list[dict[str, Any]] = [
+    {"panel": "totals", "size": "sm"},
+    {"panel": "trend", "size": "lg"},
+    {"panel": "counts", "size": "sm"},
+    {"panel": "tasks", "size": "md"},
+]
+
+
+class PanelSpec(BaseModel):
+    panel: str
+    size: str = "md"
+    title: str | None = Field(default=None, max_length=100)
+    query: str | None = Field(default=None, max_length=1024)
+
+
+class DashboardLayoutRequest(BaseModel):
+    panels: list[PanelSpec] = Field(max_length=20)
+
+
+def _validate_panels(panels: list[PanelSpec]) -> list[dict[str, Any]]:
+    seen: set[str] = set()
+    out: list[dict[str, Any]] = []
+    for spec in panels:
+        if spec.panel not in PANEL_KINDS:
+            raise AppError(ErrorCode.VALIDATION_ERROR, f"未知面板类型: {spec.panel}")
+        if spec.size not in PANEL_SIZES:
+            raise AppError(ErrorCode.VALIDATION_ERROR, f"面板尺寸无效: {spec.size}")
+        if spec.panel == "custom_query":
+            if not spec.query:
+                raise AppError(ErrorCode.VALIDATION_ERROR, "自定义查询面板需填写查询条件")
+            from app.search.query import parse_query
+
+            parse_query(spec.query)  # 语法错误 → 422
+            key = f"custom_query:{spec.query}"
+        else:
+            key = spec.panel
+        if key in seen:
+            raise AppError(ErrorCode.VALIDATION_ERROR, f"面板重复: {spec.panel}")
+        seen.add(key)
+        out.append(
+            {"panel": spec.panel, "size": spec.size, "title": spec.title, "query": spec.query}
+        )
+    return out
+
+
+def _user_dashboard_layout(
+    db: DbSession, user_id: UUID, project_id: UUID
+) -> list[dict[str, Any]]:
+    from sqlalchemy import select
+
+    from app.models import DashboardLayout
+
+    row = db.execute(
+        select(DashboardLayout).where(
+            DashboardLayout.user_id == user_id,
+            DashboardLayout.project_id == project_id,
+        )
+    ).scalar_one_or_none()
+    if row is None or not isinstance(row.layout_json, dict):
+        return list(DEFAULT_DASHBOARD_PANELS)
+    panels = row.layout_json.get("panels")
+    return panels if isinstance(panels, list) else list(DEFAULT_DASHBOARD_PANELS)
+
+
+@router.get("/projects/{project_id}/dashboard-layout")
+def get_dashboard_layout(
+    project_id: UUID, ctx: ProjectViewerCtx, db: DbSession
+) -> dict[str, Any]:
+    return {
+        "panels": _user_dashboard_layout(db, ctx.user.id, project_id),
+        "available": list(PANEL_KINDS),
+        "sizes": list(PANEL_SIZES),
+        "is_default": _is_default_layout(db, ctx.user.id, project_id),
+    }
+
+
+def _is_default_layout(db: DbSession, user_id: UUID, project_id: UUID) -> bool:
+    from sqlalchemy import select
+
+    from app.models import DashboardLayout
+
+    row = db.execute(
+        select(DashboardLayout.id).where(
+            DashboardLayout.user_id == user_id,
+            DashboardLayout.project_id == project_id,
+        )
+    ).scalar_one_or_none()
+    return row is None
+
+
+@router.put("/projects/{project_id}/dashboard-layout")
+def put_dashboard_layout(
+    project_id: UUID,
+    payload: DashboardLayoutRequest,
+    ctx: ProjectViewerCtx,
+    db: DbSession,
+    request: Request,
+) -> dict[str, Any]:
+    from sqlalchemy import select
+
+    from app.models import DashboardLayout
+
+    if not payload.panels:
+        raise AppError(ErrorCode.VALIDATION_ERROR, "至少保留一个面板")
+    panels = _validate_panels(payload.panels)
+    row = db.execute(
+        select(DashboardLayout).where(
+            DashboardLayout.user_id == ctx.user.id,
+            DashboardLayout.project_id == project_id,
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        row = DashboardLayout(
+            user_id=ctx.user.id, project_id=project_id, layout_json={"panels": panels}
+        )
+        db.add(row)
+    else:
+        row.layout_json = {"panels": panels}
+    write_audit(
+        db,
+        action="dashboard.panels_updated",
+        actor_user_id=ctx.user.id,
+        project_id=project_id,
+        resource_type="dashboard_layout",
+        ip_address=client_ip(request),
+        metadata={"panels": [p["panel"] for p in panels]},
+    )
+    db.commit()
+    return {"panels": panels}
+
+
+class PanelQueryRequest(BaseModel):
+    query: str = Field(default="", max_length=1024)
+    hours: int = Field(default=24, ge=1, le=168)
+
+
+@router.post("/projects/{project_id}/dashboard/panel-data")
+def query_panel(
+    project_id: UUID,
+    payload: PanelQueryRequest,
+    ctx: ProjectViewerCtx,
+    db: DbSession,
+    store: LogStoreDep,
+    request: Request,
+) -> dict[str, Any]:
+    """自定义查询面板取数：时间窗/条数有上限，审计每次取数。"""
+    from datetime import datetime, timedelta
+
+    from app.search.query import parse_query
+    from app.storage.clickhouse_logs import SearchParams
+
+    parsed = parse_query(payload.query)
+    now = datetime.now(UTC)
+    result = store.search(
+        SearchParams(
+            project_id=str(project_id),
+            time_start=now - timedelta(hours=payload.hours),
+            time_end=now,
+            filters={},
+            parsed=parsed,
+            cursor=None,
+            limit=5,
+        )
+    )
+    write_audit(
+        db,
+        action="dashboard.panel_queried",
+        actor_user_id=ctx.user.id,
+        project_id=project_id,
+        resource_type="dashboard_panel",
+        ip_address=client_ip(request),
+        metadata={"q": payload.query[:200], "hours": payload.hours},
+    )
+    db.commit()
+    from app.api.v1.logs import _serialize_event
+
+    return {
+        "events": [_serialize_event(e) for e in result.events],
+        "has_more": result.next_cursor is not None,
+    }

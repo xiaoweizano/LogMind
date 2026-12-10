@@ -203,3 +203,79 @@ def test_rendered_csv_escapes_injected_title() -> None:
     # 注入的公式单元格必须以单引号开头（未被当作可执行公式）
     assert "'=HYPERLINK(" in csv_text
     assert "\n=HYPERLINK" not in csv_text
+
+
+# ---- 仪表盘布局（V1.1 扩展） ----
+
+def test_dashboard_layout_defaults(client: TestClient, admin: dict) -> None:
+    me = client.get("/api/v1/auth/me").json()
+    project_id = me["memberships"][0]["project_id"]
+    resp = client.get(f"/api/v1/projects/{project_id}/dashboard-layout")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["is_default"] is True
+    assert [p["panel"] for p in body["panels"]][:2] == ["totals", "trend"]
+    assert "custom_query" in body["available"]
+
+
+def test_dashboard_layout_roundtrip(client: TestClient, admin: dict) -> None:
+    me = client.get("/api/v1/auth/me").json()
+    project_id = me["memberships"][0]["project_id"]
+    panels = [
+        {"panel": "counts", "size": "sm"},
+        {"panel": "trend", "size": "lg"},
+        {"panel": "custom_query", "size": "md", "title": "支付错误", "query": "level:ERROR"},
+    ]
+    resp = client.put(
+        f"/api/v1/projects/{project_id}/dashboard-layout",
+        json={"panels": panels},
+        headers={"X-CSRF-Token": client.cookies.get("logmind_csrf", "")},
+    )
+    assert resp.status_code == 200, resp.text
+    body = client.get(f"/api/v1/projects/{project_id}/dashboard-layout").json()
+    assert body["is_default"] is False
+    assert [p["panel"] for p in body["panels"]] == ["counts", "trend", "custom_query"]
+    assert body["panels"][2]["query"] == "level:ERROR"
+
+
+def test_dashboard_layout_validation(client: TestClient, admin: dict) -> None:
+    me = client.get("/api/v1/auth/me").json()
+    project_id = me["memberships"][0]["project_id"]
+    headers = {"X-CSRF-Token": client.cookies.get("logmind_csrf", "")}
+    bad_panel = client.put(
+        f"/api/v1/projects/{project_id}/dashboard-layout",
+        json={"panels": [{"panel": "nope"}]}, headers=headers,
+    )
+    assert bad_panel.status_code == 422
+    empty = client.put(
+        f"/api/v1/projects/{project_id}/dashboard-layout",
+        json={"panels": []}, headers=headers,
+    )
+    assert empty.status_code == 422
+    bad_query = client.put(
+        f"/api/v1/projects/{project_id}/dashboard-layout",
+        json={"panels": [{"panel": "custom_query", "query": "hacker:1"}]}, headers=headers,
+    )
+    assert bad_query.status_code == 422
+
+
+def test_dashboard_layout_per_user(
+    client: TestClient, admin: dict, make_user, make_member, make_client
+) -> None:  # type: ignore[no-untyped-def]
+    me = client.get("/api/v1/auth/me").json()
+    project_id = me["memberships"][0]["project_id"]
+    headers = {"X-CSRF-Token": client.cookies.get("logmind_csrf", "")}
+    client.put(
+        f"/api/v1/projects/{project_id}/dashboard-layout",
+        json={"panels": [{"panel": "counts"}]}, headers=headers,
+    )
+    make_user("viewer-dash@test.local")
+    make_member(project_id, "viewer-dash@test.local", role="viewer")
+    other = make_client()
+    auth_post(other, "/api/v1/auth/login", json={
+        "email": "viewer-dash@test.local", "password": "User-pass-1234",
+    })
+    # 另一用户看到的是自己的默认布局，而不是管理员保存的
+    other_layout = other.get(f"/api/v1/projects/{project_id}/dashboard-layout").json()
+    assert other_layout["is_default"] is True
+    assert [p["panel"] for p in other_layout["panels"]][:2] == ["totals", "trend"]

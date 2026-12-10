@@ -48,3 +48,48 @@ export function deleteReport(reportId: string): Promise<void> {
 export function getDashboard(projectId: string): Promise<DashboardData> {
   return apiFetch<DashboardData>(`/api/v1/projects/${projectId}/dashboard`);
 }
+
+// ---- 仪表盘自定义面板（V1.1 扩展） ----
+
+export type PanelKind = "totals" | "trend" | "counts" | "tasks" | "health" | "custom_query";
+export type PanelSize = "sm" | "md" | "lg";
+
+export interface PanelSpec {
+  panel: PanelKind;
+  size: PanelSize;
+  title?: string | null;
+  query?: string | null;
+}
+
+export interface DashboardLayout {
+  panels: PanelSpec[];
+  available: PanelKind[];
+  sizes: PanelSize[];
+  is_default: boolean;
+}
+
+export function getDashboardLayout(projectId: string): Promise<DashboardLayout> {
+  return apiFetch<DashboardLayout>(`/api/v1/projects/${projectId}/dashboard-layout`);
+}
+
+export function saveDashboardLayout(
+  projectId: string,
+  panels: PanelSpec[],
+): Promise<{ panels: PanelSpec[] }> {
+  return apiFetch(`/api/v1/projects/${projectId}/dashboard-layout`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ panels }),
+  });
+}
+
+export function queryPanelData(
+  projectId: string,
+  payload: { query: string; hours: number },
+): Promise<{ events: Array<{ event_id: string; event_time: string | null; level: string; message: string }>; has_more: boolean }> {
+  return apiFetch(`/api/v1/projects/${projectId}/dashboard/panel-data`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
